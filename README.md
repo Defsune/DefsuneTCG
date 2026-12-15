@@ -9,4 +9,4 @@ A Pokémon TCG inventory and collection manager that runs entirely in the browse
 
 Build with `node build.mjs --site`. Run `node tools/check-public.mjs .` before publishing: it stops if a backup, photo, key or e-mail address is present.
 
-Card data comes from [TCGdex](https://github.com/tcgdex/cards-database) (MIT). Each card image is downloaded by the user's own device from TCGdex. Pokémon and card images belong to their owners. This is an unofficial personal project.
+Card data and images come from [TCGdex](https://github.com/tcgdex/cards-database) (data: MIT). Photos of special reverse versions come from TCGplayer. Each image is downloaded by the user's own device. Pokémon and card images belong to their owners. This is an unofficial personal project.

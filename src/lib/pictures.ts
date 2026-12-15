@@ -1,19 +1,24 @@
 // Official card pictures. Each one is downloaded once from TCGdex, saved on this phone and linked to its cards.
 // From then on only the saved copy is shown. Never a guess: expansion, number and name must all agree, or there is no picture.
+// Reverse and pattern versions that are sold as their own product have their own photo. TCGdex says which product that is, and the photo
+// comes from TCGplayer. Where a version has no photo of its own, the standard picture is shown and labelled as such.
 // Downloading works at the app's own web address. The Claude page blocks it, but still shows pictures that came in a backup.
 import { useEffect, useState } from 'react'
 import * as device from './device'
+import { FINISH } from './labels'
 import { listed, pathOf, plain, useCards, type Found } from './cards'
 export const CAN_DOWNLOAD = __SITE__
 const HOST = 'https://assets.tcgdex.net/', CODE: Record<string, string> = { English: 'en', Spanish: 'es', French: 'fr', German: 'de', Italian: 'it', Portuguese: 'pt', Japanese: 'ja' }
-export type Card = { id?: string; kind: string; name: string; set: string; number: string; language: string }
+export type Card = { id?: string; kind: string; name: string; set: string; number: string; language: string; finish?: string }
 type Local = { key: string; url: string; small: string; size: number }
 let have = new Map<string, Local>(), links = new Map<string, device.Link>(), space: device.Space = 'real', version = 0
 const none = new Set<string>(), coming = new Map<string, Promise<string>>(), ls = new Set<() => void>(), tell = () => { version++; ls.forEach(f => f()) }
 export let full = false
 const add = (p: device.Picture) => { have.get(p.key) ?? have.set(p.key, { key: p.key, url: URL.createObjectURL(p.blob), small: URL.createObjectURL(p.thumb), size: p.blob.size + p.thumb.size }) }
+/** Remembers for a week that no picture exists, so the same question is not asked every time the app opens. */
+const missed = (key: string) => { none.add(key); void device.getMeta<Record<string, number>>('no_picture').then(m => device.setMeta('no_picture', { ...m, ...Object.fromEntries([...none].map(k => [k, m?.[k] && Date.now() - m[k] < 7 * 864e5 ? m[k] : Date.now()])) })).catch(() => {}) }
 /** Called whenever a collection is opened. */
-export async function readPictures(s: device.Space) { space = s; const [p, l] = [await device.pictures(), await device.links(s)], now = new Set(p.map(x => x.key)); for (const [k, v] of have) if (!now.has(k)) { URL.revokeObjectURL(v.url); URL.revokeObjectURL(v.small); have.delete(k) } p.forEach(add); links = new Map(l.map(x => [x.item_id, x])); tell() }
+export async function readPictures(s: device.Space) { space = s; for (const [k, t] of Object.entries(await device.getMeta<Record<string, number>>('no_picture') ?? {})) if (Date.now() - t < 7 * 864e5) none.add(k); const [p, l] = [await device.pictures(), await device.links(s)], now = new Set(p.map(x => x.key)); for (const [k, v] of have) if (!now.has(k)) { URL.revokeObjectURL(v.url); URL.revokeObjectURL(v.small); have.delete(k) } p.forEach(add); links = new Map(l.map(x => [x.item_id, x])); tell() }
 const tries = new Map<string, number>(), asData = (b: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.onerror = () => no(r.error); r.readAsDataURL(b) })
 /** A saved picture did not open. Its file is read again and checked; only one that is really broken is dropped and downloaded again. */
 export async function repair(key: string) {
@@ -25,25 +30,39 @@ export async function repair(key: string) {
   } catch { await device.dropPicture(key).catch(() => {}); have.delete(key); dispatchEvent(new Event('pictures-missing')) }
   tell()
 }
-const who = (i: Card) => [i.name, i.set, i.number, i.language].join('|')
+const VERSION: Record<string, (v: any) => boolean> = { reverse_holo: v => v.type === 'reverse' && !v.foil && !v.stamp, reverse_stamped: v => v.stamp?.includes('set-logo') && !v.stamp.includes('staff'), cosmos_holo: v => foil(v) === 'cosmos' && !v.stamp, poke_ball: v => foil(v) === 'pokeball', master_ball: v => foil(v) === 'masterball', friend_ball: v => foil(v) === 'friendball', love_ball: v => foil(v) === 'loveball', quick_ball: v => foil(v) === 'quickball', dusk_ball: v => foil(v) === 'duskball', energy_symbol: v => foil(v) === 'energy', team_rocket: v => foil(v) === 'teamrocket' }
+const foil = (v: any) => String(v.foil ?? '').replace(/[^a-z]/g, ''), NAMES = new Map(Object.entries(FINISH).map(([k, n]) => [n, k]))
+/** The special version of a card, or nothing for a normal or holo one. */
+const special = (i: Card) => { const f = NAMES.get(i.finish ?? '') ?? i.finish ?? ''; return f in VERSION ? f : '' }
+const who = (i: Card) => [i.name, i.set, i.number, i.language, ...(special(i) ? [special(i)] : [])].join('|')
 /** Which pictures are right for a card: its own language first, then the English print of the same card. */
 export function candidates(i: Card): string[] {
   const code = CODE[i.language] ?? (Object.values(CODE).includes(i.language) ? i.language : ''); if (i.kind !== 'card' || !code) return []
   const f = listed({ ...i, language: code }); if (!f) return []
   const a = plain(i.name), b = plain(f.name); if (!a || !(a === b || a === plain(f.original) || a.includes(b) || b.includes(a))) return []
-  return (code === 'en' || code === 'ja' ? [pathOf(f, code)] : [pathOf(f, code), pathOf(f, 'en')]).filter(Boolean)
+  const v = special(i), plainOnes = (code === 'en' || code === 'ja' ? [pathOf(f, code)] : [pathOf(f, code), pathOf(f, 'en')]).filter(Boolean)
+  return v ? [`v/${f.language}/${f.api}/${v}`, ...plainOnes] : plainOnes
 }
-export function local(i: Card): (Local & { english: boolean }) | undefined { const l = i.id ? links.get(i.id) : undefined, key = l && l.who === who(i) ? l.key : candidates(i).find(k => have.has(k)), p = key ? have.get(key) : undefined; return p && { ...p, english: p.key.startsWith('en/') && i.language !== 'English' && i.language !== 'en' } }
+export type Shown = Local & { english: boolean; standard: boolean }
+export function local(i: Card): Shown | undefined { const l = i.id ? links.get(i.id) : undefined, key = l && l.who === who(i) ? l.key : candidates(i).find(k => have.has(k)), p = key ? have.get(key) : undefined; return p && { ...p, english: /^(v\/)?en\//.test(p.key) && i.language !== 'English' && i.language !== 'en', standard: !!special(i) && !p.key.startsWith('v/') } }
+/** Finds the photo of one version. It only counts when that version is a product of its own, different from the plain card. */
+async function versionPhoto(key: string): Promise<string | 'none' | 'later'> {
+  const [, language, id, version] = key.split('/'); let d: any
+  try { const r = await fetch(`https://api.tcgdex.net/v2/${language}/cards/${encodeURIComponent(id)}`, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(20000) }); if (r.status === 404) return 'none'; if (!r.ok) return 'later'; d = await r.json() } catch { return 'later' }
+  const all: any[] = Array.isArray(d?.variants_detailed) ? d.variants_detailed : [], product = (v: any) => Number(v?.thirdParty?.tcgplayer) || 0, mine = all.filter(VERSION[version]).map(product).find(Boolean), others = new Set(all.filter(v => !VERSION[version](v)).map(product))
+  return mine && others.size && !others.has(mine) ? `https://tcgplayer-cdn.tcgplayer.com/product/${mine}_in_1000x1000.jpg` : 'none'
+}
 async function download(key: string): Promise<'saved' | 'none' | 'later'> {
-  let r: Response; try { r = await fetch(`${HOST}${encodeURI(key)}/high.webp`, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(30000) }) } catch { return 'later' }
-  if (r.status === 404) { none.add(key); return 'none' } if (!r.ok) return 'later'
+  const version = key.startsWith('v/'), from = version ? await versionPhoto(key) : `${HOST}${encodeURI(key)}/high.webp`; if (from === 'later') return 'later'; if (from === 'none') { missed(key); return 'none' }
+  let r: Response; try { r = await fetch(from, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(30000) }) } catch { return 'later' }
+  if (r.status === 404 || (version && r.status === 403)) { missed(key); return 'none' } if (!r.ok) return 'later'
   try { const p = await device.makePicture(key, await r.blob()); await device.savePicture(p); add(p); full = false; return 'saved' } catch (e) { if ((e as Error).name === 'QuotaExceededError') full = true; return 'later' }
 }
 /** Makes sure the picture of a card is on this phone. Nothing is downloaded if it is already here. */
 export function ensure(i: Card): Promise<string> {
-  const c = candidates(i), here = c.find(k => have.has(k)); if (here) return Promise.resolve(here)
+  const c = candidates(i), first = c.find(k => !none.has(k)), here = first && have.has(first) ? first : ''; if (here) return Promise.resolve(here)
   if (!CAN_DOWNLOAD || !c.length || !navigator.onLine) return Promise.resolve('')
-  const id = c.join(); if (!coming.has(id)) coming.set(id, (async () => { for (const k of c) { if (none.has(k)) continue; const r = await download(k); if (r === 'saved') return k; if (r === 'later') return '' } return '' })().finally(() => { coming.delete(id); tell() })); tell(); return coming.get(id)!
+  const id = c.join(); if (!coming.has(id)) coming.set(id, (async () => { for (const k of c) { if (none.has(k)) continue; if (have.has(k)) return k; const r = await download(k); if (r === 'saved') return k; if (r === 'later') return '' } return '' })().finally(() => { coming.delete(id); tell() })); tell(); return coming.get(id)!
 }
 let running = false, again: Card[] | null = null
 /** Goes through the collection: downloads what is missing and links every picture to its card. */
@@ -60,11 +79,11 @@ export async function keepPictures(cards: Card[]) {
 export const status = (cards: Card[]) => { const c = cards.filter(i => i.kind === 'card'), here = c.filter(i => local(i)).length; return { cards: c.length, here, without: c.filter(i => !local(i) && candidates(i).every(k => none.has(k))).length } }
 /** Redraws when a picture arrives. */
 export function usePictures() { useCards(); const [, set] = useState(0); useEffect(() => { const f = () => set(version); ls.add(f); return () => { ls.delete(f) } }, []); return version }
-export type Seen = { p?: Local & { english: boolean }; state: 'here' | 'coming' | 'offline' | 'none' | 'blocked' | 'later' }
+export type Seen = { p?: Shown; looking?: boolean; state: 'here' | 'coming' | 'offline' | 'none' | 'blocked' | 'later' }
 export function usePicture(i: Card, fetchNow = false): Seen {
-  usePictures(); const p = local(i), c = p ? [] : candidates(i), id = c.join(), gone = !p && c.every(k => none.has(k))
+  usePictures(); const p = local(i), l = i.id ? links.get(i.id) : undefined, settled = !!p && (!p.standard || (!!l && l.who === who(i))), c = settled ? [] : candidates(i), id = c.join(), gone = !p && c.every(k => none.has(k))
   useEffect(() => { if (fetchNow && id) void ensure(i) }, [fetchNow, id])
-  return { p, state: p ? 'here' : !c.length || gone ? 'none' : !CAN_DOWNLOAD ? 'blocked' : coming.has(id) ? 'coming' : !navigator.onLine ? 'offline' : 'later' }
+  return { p, looking: !settled && coming.has(id), state: p ? 'here' : !c.length || gone ? 'none' : !CAN_DOWNLOAD ? 'blocked' : coming.has(id) ? 'coming' : !navigator.onLine ? 'offline' : 'later' }
 }
 /** For search results: the saved picture, or a small preview from TCGdex that is not stored until you choose the card. */
 export function preview(f: Found) { const k = pathOf(f, f.language), l = have.get(k); return l ? l.small : CAN_DOWNLOAD && k && !none.has(k) ? `${HOST}${encodeURI(k)}/low.webp` : '' }
