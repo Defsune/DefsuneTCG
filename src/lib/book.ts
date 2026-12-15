@@ -5,6 +5,10 @@ export type Op = { operation_type: string; payload: any; operation_id?: string; 
 const KEYS: Record<string, string> = { purchases: 'transaction_id', sales: 'transaction_id', trades: 'transaction_id', card_copies: 'item_id', sealed_units: 'item_id', item_exits: 'item_id', transaction_corrections: 'correction_transaction_id', settings: 'key', rarities: 'code' }
 export const keyOf = (table: string) => KEYS[table] ?? 'id'
 export const HELD = ['in_stock', 'at_grading', 'reserved']
+/** The separate grading costs of a card. Each one is stored as its own expense record. */
+export const PARTS = ['fee', 'extra', 'shipping', 'insurance', 'other'] as const
+export const PART: Record<string, string> = { fee: 'Grading fee', extra: 'Individual grading expense', shipping: 'Grading shipping', insurance: 'Grading insurance', other: 'Shared grading expense' }
+export const STAGES = ['preparing', 'sent', 'received', 'grading', 'completed', 'shipped_back', 'returned']
 const DIGITS: Record<string, number> = { EUR: 2, USD: 2, GBP: 2, JPY: 0 }
 const stop = (code: string): never => { throw new Error(code) }
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
@@ -63,6 +67,11 @@ export class Book {
         case 'lot.save': this.lot(p); break
         case 'record.create': this.create(p); break
         case 'record.edit': this.edit(p); break
+        case 'grading.save': this.submission(p); break
+        case 'grading.status': this.stage(p); break
+        case 'grading.return': this.returned(p); break
+        case 'grading.costs': this.gradingCosts(p); break
+        case 'grading.delete': this.dropSubmission(p); break
         default: stop('UNKNOWN_OPERATION')
       }
       return { status: 'applied' }
@@ -91,6 +100,7 @@ export class Book {
     outs.forEach((x, i) => {
       n++; const it = this.get('inventory_items', x.item_id) ?? stop('ITEM_NOT_FOUND'), cost = it.total_cost_cents
       if (this.get('item_exits', it.id) || it.status === 'voided') stop('ITEM_ALREADY_LEFT')
+      if (this.grading(it.id)) stop('ITEM_AT_GRADING')
       if (d < it.acquired_on) stop('DATE_BEFORE_ACQUISITION')
       if (k === 'opening' && it.item_kind !== 'sealed') stop('ONLY_SEALED_CAN_BE_OPENED')
       if (x.list_price_minor != null && x.list_price_minor - (x.discount_minor ?? 0) !== (x.amount_minor ?? 0)) stop('DISCOUNT_MISMATCH')
@@ -159,6 +169,7 @@ export class Book {
       const lines = this.by('transaction_lines', 'transaction_id', o.id), amounts = this.by('transaction_corrections', 'original_transaction_id', o.id).filter(c => c.correction_type === 'amount').map(c => c.correction_transaction_id)
       this.add('transaction_corrections', { ...note, correction_type: 'reversal', corrected_line_id: null, difference_cents: null })
       if (lines.some(l => l.direction === 'in' && this.get('item_exits', l.item_id))) stop('REVERSE_LATER_TRANSACTION_FIRST')
+      if (lines.some(l => l.direction === 'in' && this.grading(l.item_id))) stop('ITEM_AT_GRADING')
       const groups = new Map<string, Row>()
       for (const id of [o.id, ...amounts]) for (const l of this.by('ledger_entries', 'transaction_id', id)) { const k = [l.item_id, l.origin_kind, l.account].join(), g = groups.get(k); g ? g.s += l.amount_cents : groups.set(k, { ...l, s: l.amount_cents }) }
       for (const g of groups.values()) this.post(t, null, g.item_id, g.origin_kind, g.account, -g.s, d)
@@ -173,7 +184,7 @@ export class Book {
   private expense(p: any) {
     let cur = p.currency_code ?? 'EUR', rate = p.eur_per_unit ?? 1, m = p.amount_minor, c = toCents(m, cur, rate)!, tr = p.treatment, item = p.item_id ?? null, cat = p.category_code; const d = p.incurred_on
     if ('corrects_expense_id' in p) {
-      const o = this.get('additional_expenses', p.corrects_expense_id) ?? stop('EXPENSE_NOT_FOUND'); if (o.corrects_expense_id) stop('CANNOT_CORRECT_A_CORRECTION')
+      const o = this.get('additional_expenses', p.corrects_expense_id) ?? stop('EXPENSE_NOT_FOUND'); if (o.corrects_expense_id) stop('CANNOT_CORRECT_A_CORRECTION'); if (o.grading_part) stop('CHANGE_IN_GRADING')
       if (this.by('additional_expenses', 'corrects_expense_id', o.id).length) stop('ALREADY_REVERSED'); if (!p.reason) stop('REASON_NEEDED')
       cur = o.currency_code; rate = o.eur_per_unit; m = -o.original_amount_minor; c = -o.amount_cents; tr = o.treatment; item = o.item_id; cat = o.category_code
     } else if (!(c > 0)) stop('AMOUNT_NEEDED')
@@ -184,6 +195,75 @@ export class Book {
     else this.post(null, p.id, null, 'expense', 'general_expense', c, d)
     this.post(null, p.id, null, 'expense', 'cash', -c, d)
   }
+  // ------------------------------------------------------------ grading
+  /** The submission entry a card is in right now, if it has not come back yet. */
+  grading(item: string): Row | undefined { return this.by('grading_entries', 'item_id', item).find(e => { if (e.removed_at) return false; const s = this.get('grading_submissions', e.submission_id)!; return !s.deleted_at && s.status !== 'returned' }) }
+  entries(submission: string): Row[] { return this.by('grading_entries', 'submission_id', submission).filter(e => !e.removed_at) }
+  private open(id: string): Row { const s = this.get('grading_submissions', id); if (!s || s.deleted_at) return stop('SUBMISSION_NOT_FOUND'); if (s.status === 'returned') stop('SUBMISSION_RETURNED'); return s }
+  /** Marks a card as away, or gives it back the status it had before. */
+  private away(e: Row, on: boolean) { const it = this.get('inventory_items', e.item_id)!; if (on && it.status !== 'at_grading') { this.change('grading_entries', e.id, { prior_status: it.status }); this.change('inventory_items', it.id, { status: 'at_grading', for_sale: false }) } else if (!on && it.status === 'at_grading') this.change('inventory_items', it.id, { status: e.prior_status && e.prior_status !== 'at_grading' ? e.prior_status : 'in_stock' }) }
+  private note(submission_id: string, at: string, what: string) { this.put('grading_events', { id: `event-${++this.entry}`, submission_id, at, what }) }
+  private submission(p: any) {
+    const s = p.submission, old = this.get('grading_submissions', s.id), money = (v: any): number => Number.isInteger(v) && v >= 0 ? v : stop('AMOUNT_BELOW_ZERO'); if (old) this.open(s.id)
+    if (!s.name?.trim()) stop('NAME_NEEDED'); if (!p.entries?.length) stop('LOT_IS_EMPTY'); if (new Set(p.entries.map((e: Row) => e.item_id)).size !== p.entries.length) stop('ALREADY_IN_SUBMISSION')
+    const head = { name: s.name.trim(), company_code: s.company_code, company_name: s.company_name ?? null, submitted_on: s.submitted_on, service_level: s.service_level ?? null, tracking_number: s.tracking_number ?? null, return_tracking: s.return_tracking ?? null, ship_to_cents: money(s.ship_to_cents), ship_back_cents: money(s.ship_back_cents), insurance_cents: money(s.insurance_cents), other_cents: money(s.other_cents), split: s.split, notes: s.notes ?? null }
+    if (old) this.change('grading_submissions', s.id, head); else this.add('grading_submissions', { id: s.id, ...head, status: 'preparing', created_at: p.at, returned_on: null, deleted_at: null })
+    const now = this.entries(s.id), keep = new Set(p.entries.map((e: Row) => e.id)); for (const e of now) if (!keep.has(e.id)) { this.away(e, false); this.change('grading_entries', e.id, { removed_at: p.at }) }
+    for (const e of p.entries) {
+      const was = this.get('grading_entries', e.id), v = { fee_cents: money(e.fee_cents), declared_cents: e.declared_cents == null ? null : money(e.declared_cents), extra_cents: money(e.extra_cents), shipping_cents: money(e.shipping_cents), insurance_cents: money(e.insurance_cents), other_cents: money(e.other_cents), expected_grade: e.expected_grade ?? null, notes: e.notes ?? null }
+      if (was) { if (was.item_id !== e.item_id || was.submission_id !== s.id || was.removed_at) stop('RECORD_NOT_FOUND'); this.change('grading_entries', e.id, v); continue }
+      const it = this.get('inventory_items', e.item_id), copy = this.get('card_copies', e.item_id); if (!it || !copy) return stop('ITEM_NOT_FOUND'); if (!HELD.includes(it.status)) stop('ITEM_ALREADY_LEFT'); if (this.grading(it.id)) stop('ALREADY_IN_SUBMISSION')
+      this.add('grading_entries', { id: e.id, submission_id: s.id, item_id: it.id, ...v, prior_status: it.status, before: copy.grading_company_code ? `${copy.grading_company_code} ${copy.grade}` : copy.condition_code ?? null, outcome: null, final_grade: null, certificate_number: null, removed_at: null })
+    }
+    this.shared(head, p.entries, (e, k) => e[k + '_cents'])
+    if ((old?.status ?? 'preparing') !== 'preparing') for (const e of this.entries(s.id)) this.away(e, true)
+    this.note(s.id, p.at, old ? 'Details changed' : `Created with ${p.entries.length} ${p.entries.length === 1 ? 'card' : 'cards'}`)
+  }
+  /** Every shared cost must be shared completely: not a cent more or less. */
+  private shared(s: Row, rows: Row[], get: (r: Row, k: string) => number) { const of = (k: string) => sum(rows.map(r => get(r, k) ?? 0)); if (of('shipping') !== s.ship_to_cents + s.ship_back_cents || of('insurance') !== s.insurance_cents || of('other') !== s.other_cents) stop('SHARES_DO_NOT_MATCH') }
+  private stage(p: any) {
+    const s = this.open(p.submission_id); if (!STAGES.includes(p.status)) stop('UNKNOWN_STATUS'); if (p.status === 'returned') stop('USE_RETURN'); if (s.status === p.status) return
+    this.change('grading_submissions', s.id, { status: p.status }); for (const e of this.entries(s.id)) this.away(e, p.status !== 'preparing'); this.note(s.id, p.at, 'status:' + p.status)
+  }
+  /** The cards are back: the same inventory cards get their grade, then the real costs are booked. */
+  private returned(p: any) {
+    const s = this.open(p.submission_id), list = this.entries(s.id); if (p.cards.length !== list.length) stop('CARDS_DO_NOT_MATCH')
+    for (const e of list) {
+      const c = p.cards.find((x: Row) => x.entry_id === e.id) ?? stop('CARDS_DO_NOT_MATCH')
+      if (c.graded) { if (!(c.grade > 0 && c.grade <= 10)) stop('GRADE_NEEDED'); this.change('card_copies', e.item_id, { condition_code: null, grading_company_code: s.company_code, grading_company_name: s.company_name, grade: c.grade, grade_label: null, certificate_number: c.certificate_number ?? null, graded_on: c.graded_on ?? null, graded_saved_at: p.at }) }
+      this.change('grading_entries', e.id, { outcome: c.graded ? 'graded' : 'not_graded', final_grade: c.graded ? c.grade : null, certificate_number: c.graded ? c.certificate_number ?? null : null }); this.away(e, false)
+    }
+    this.change('grading_submissions', s.id, { status: 'returned', returned_on: p.returned_on }); this.note(s.id, p.at, 'status:returned'); this.gradingCosts(p)
+  }
+  /** Books grading costs, or changes them. A changed amount is never edited: the old record is reversed and a new one is added, so nothing counts twice.
+   *  A card that was already sold keeps the cost it was sold with; whatever is left then becomes a general expense. */
+  private gradingCosts(p: any) {
+    const sid: string | null = p.submission_id ?? null, rows: Row[] = p.rows; let n = 0, changed = false
+    const s = sid ? this.get('grading_submissions', sid) ?? stop('SUBMISSION_NOT_FOUND') : null
+    if (s) {
+      if (s.status !== 'returned') stop('SUBMISSION_NOT_RETURNED'); const list = this.entries(s.id), ids = rows.filter(r => r.item_id).map(r => r.item_id); if (ids.length !== list.length || new Set(ids).size !== ids.length || list.some(e => !ids.includes(e.item_id))) stop('CARDS_DO_NOT_MATCH')
+      const t = { ship_to_cents: p.ship_to_cents, ship_back_cents: p.ship_back_cents, insurance_cents: p.insurance_cents, other_cents: p.other_cents }; this.shared(t, rows, (r, k) => r[k]); for (const k of ['fee', 'extra']) if (sum(rows.map(r => r[k])) !== sum(rows.filter(r => r.item_id).map(r => r['billed_' + k] ?? r[k]))) stop('SHARES_DO_NOT_MATCH')
+       this.change('grading_submissions', s.id, { ...t, split: p.split })
+      for (const e of list) { const r = rows.find(r => r.item_id === e.item_id)!; this.change('grading_entries', e.id, { fee_cents: r.billed_fee ?? r.fee, extra_cents: r.billed_extra ?? r.extra, shipping_cents: r.shipping, insurance_cents: r.insurance, other_cents: r.other }) }
+    } else if (rows.length !== 1 || !rows[0].item_id) stop('ITEM_NEEDED')
+    for (const r of rows) {
+      const item: string | null = r.item_id ?? null, it = item ? this.get('inventory_items', item) ?? stop('ITEM_NOT_FOUND') : null; if (it?.status === 'voided' || (item && !this.get('card_copies', item))) stop('ITEM_NOT_FOUND')
+      for (const part of PARTS) {
+        const want = r[part] ?? 0; if (!Number.isInteger(want) || (item && want < 0)) stop('AMOUNT_BELOW_ZERO')
+        const now = (sid ? this.by('additional_expenses', 'submission_id', sid) : this.by('additional_expenses', 'item_id', item!)).filter(x => x.grading_part === part && (x.submission_id ?? null) === sid && x.item_id === item && !x.corrects_expense_id && !this.by('additional_expenses', 'corrects_expense_id', x.id).length)
+        if (sum(now.map(x => x.amount_cents)) === want) continue
+        if (item && this.get('item_exits', item)) stop('ITEM_ALREADY_LEFT'); if (now.length) { changed = true; if (!p.reason) stop('REASON_NEEDED') }
+        const book = (c: number, of: Row | null) => {
+          const id = `${p.id}-${++n}`; this.add('additional_expenses', { id, category_code: 'grading', description: s ? `${PART[part]}, ${s.name}` : PART[part], incurred_on: p.on, treatment: item ? 'item_cost' : 'general', item_id: item, channel_id: null, currency_code: 'EUR', eur_per_unit: 1, original_amount_minor: c, amount_cents: c, corrects_expense_id: of?.id ?? null, correction_reason: of || (!item && p.reason) ? p.reason ?? null : null, grading_part: part, submission_id: sid })
+          if (item) { const i = this.get('inventory_items', item)!; this.change('inventory_items', item, { later_cost_cents: i.later_cost_cents + c, total_cost_cents: i.total_cost_cents + c }) }
+          this.post(null, id, item, 'expense', item ? 'inventory' : 'general_expense', c, p.on); this.post(null, id, null, 'expense', 'cash', -c, p.on)
+        }
+        for (const x of now) book(-x.amount_cents, x); if (want) book(want, null)
+      }
+    }
+    if (s) this.note(s.id, p.at, changed || p.reason ? `Costs corrected: ${p.reason}` : 'Costs confirmed')
+  }
+  private dropSubmission(p: any) { const s = this.open(p.submission_id); for (const e of this.entries(s.id)) this.away(e, false); this.change('grading_submissions', s.id, { deleted_at: p.at }); this.note(s.id, p.at, 'Deleted') }
   private lot(p: any) {
     if (!p.items?.length) stop('LOT_IS_EMPTY')
     this.add('card_lots', { id: p.id, name: p.name, percent: p.percent, discount_cents: p.discount_cents ?? 0, notes: p.notes ?? null, priced_at: p.priced_at, version: 1, deleted_at: null })
@@ -195,6 +275,7 @@ export class Book {
     for (const [k, v] of Object.entries(p.changes)) if (r[k] !== v && (r[k] ?? null) === (p.base?.[k] ?? null)) ok[k] = v
     if (p.table === 'listings' && ('item_id' in ok || 'marketplace' in ok)) stop('LISTING_IS_FIXED')   // a listing always belongs to the same copy and marketplace
     if (p.table === 'inventory_items' && 'status' in ok && !(HELD.includes(ok.status) && HELD.includes(r.status))) stop('STATUS_NEEDS_A_TRANSACTION')
+    if (p.table === 'inventory_items' && 'status' in ok && this.grading(p.key)) stop('ITEM_AT_GRADING')
     if (Object.keys(ok).length) this.change(p.table, p.key, ok)
   }
 

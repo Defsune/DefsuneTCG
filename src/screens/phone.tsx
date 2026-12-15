@@ -78,7 +78,7 @@ export function PhoneSettings() {
 }
 export const NoSync = () => <><Head back={['settings', 'Settings']} title="Synchronization" /><div className="empty"><h2>This version does not synchronize</h2><p>Your collection lives on this phone. To move it to another phone, save a complete backup here and restore it there.</p><a className="btn primary" href={to('backups')}>Open Backups</a></div></>
 
-const ROLES: [string, string][] = [['front', 'Front'], ['back', 'Back'], ['detail', 'Detail'], ['certificate', 'Certificate'], ['receipt', 'Receipt'], ['reference', 'Reference']]
+const ROLES: [string, string][] = [['front', 'Front'], ['back', 'Back'], ['slab_front', 'Slab front'], ['slab_back', 'Slab back'], ['detail', 'Detail'], ['certificate', 'Certificate'], ['receipt', 'Receipt'], ['reference', 'Reference']]
 export function Photos({ id }: { id: string }) {
   const { book, version } = useBook(), [shown, setShown] = useState<{ id: string; role: string; url: string }[]>([]), [role, setRole] = useState('front'), [big, setBig] = useState<string | null>(null), [ask, setAsk] = useState(false), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), box = useRef<HTMLDialogElement>(null)
   useEffect(() => { let urls: string[] = [], off = false; void device.photos(currentSpace()).then(all => { if (off) return; const by = new Map(all.map(p => [p.id, p])), l = book.by('photos', 'item_id', id).filter(r => !r.deleted_at && by.has(r.id)).map(r => ({ id: r.id, role: r.role, url: URL.createObjectURL(by.get(r.id)!.blob) })); urls = l.map(x => x.url); setShown(l) }).catch(() => {}); return () => { off = true; urls.forEach(u => URL.revokeObjectURL(u)) } }, [version, id])
