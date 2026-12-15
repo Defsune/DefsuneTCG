@@ -14,6 +14,7 @@ import { startSale } from './sell'
 import { ICON } from '../nav'
 import { EntrySheet, startOpening, startTrade } from './acquire'
 import { duplicate } from './add'
+import { ItemListings } from './listings'
 import { Reference, Zoom } from './camera'
 import { Photos } from './phone'
 
@@ -96,7 +97,7 @@ export function ItemPage({ id }: { id: string }) {
         <section className="panel stack"><h2>Purchase information</h2><Sum rows={[['Purchase date', day(i.acquired)], ['Purchase source', i.where || '—'], i.costKnown && ['Purchase price', eur(i.price)], i.costKnown && ['Share of shipping and expenses', eur(i.extra)], i.later !== 0 && ['Later costs and corrections', eur(i.later, true)], ['Total cost', i.costKnown ? eur(i.cost) : 'Unknown', 'total']]} />{inTx && <a className="btn quiet" href={to('tx-' + inTx)}>Open or correct this purchase</a>}</section>
         <section className="panel"><h2>Transaction history</h2><div className="list2">{events.map((e, n) => <a key={n} className="item" href={to('tx-' + e.t)}><span className="grow"><strong>{e.n}</strong><span className="small slate block">{day(e.d)}{e.w && `, ${e.w}`}</span></span>{e.a != null && <span className="num">{eur(e.a, e.n === 'Price corrected')}</span>}</a>)}</div></section>
         {twins.length > 0 && <section className="panel"><h2>Your other copies</h2><div className="list2">{twins.map(x => <a key={x.id} className="item" href={to('item-' + x.id)}><span className="grow">{x.archived ? 'Archived' : STATUS[x.status]}<span className="small slate block">Acquired {day(x.acquired)}</span></span><span className="end"><span className="num">Cost {eur(x.cost)}</span><Gain v={x.gain} p={x.gainPct} /></span></a>)}</div></section>}
-        {__PREVIEW__ && <Photos id={id} />}</div></div>{i.held && !i.archived && !editing && <div className="dock sell"><span><span className="small muted block">Market value</span><strong className="num figure">{i.value == null ? 'No price' : eur(i.value)}</strong></span><button className="btn primary" onClick={() => { quickDraft.reset(); go('quick-' + id) }}><Icon d="M13 3L5 14h6l-1 7 8-11h-6z" size={18} />Quick Sell</button></div>}</>
+        {__PREVIEW__ && <Photos id={id} />}<ItemListings i={i} /></div></div>{i.held && !i.archived && !editing && <div className="dock sell"><span><span className="small muted block">Market value</span><strong className="num figure">{i.value == null ? 'No price' : eur(i.value)}</strong></span><button className="btn primary" onClick={() => { quickDraft.reset(); go('quick-' + id) }}><Icon d="M13 3L5 14h6l-1 7 8-11h-6z" size={18} />Quick Sell</button></div>}</>
 }
 /** Market values are typed in by hand until a price service is connected. Every value is kept, never replaced. */
 function Value({ i, twins }: { i: Item; twins: Item[] }) {

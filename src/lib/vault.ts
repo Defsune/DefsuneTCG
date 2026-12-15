@@ -3,6 +3,7 @@ import JSZip from 'jszip'
 import { Book } from './book'
 import * as device from './device'
 import { sales } from './sales'
+import { MARKETS, listings } from './listings'
 import { PAYMENT, purchases } from './purchases'
 import { allChanges, currentSpace, reloadSpace, replay } from './store'
 
@@ -23,6 +24,7 @@ function sheets(b: Book) {
     transactions: csv(['Date', 'Type', 'Direction', 'Item', 'Expansion', 'Number', 'Amount EUR', 'Item cost EUR', 'Person', 'Notes'], b.all('transaction_lines').map(l => { const t = b.get('transactions', l.transaction_id)!, n = name(l.item_id); return [t.occurred_on, t.kind, l.direction, n[0], n[1], n[2], money(l.amount_cents), money(l.item_cost_cents), t.counterparty, t.notes] })),
     purchases: csv(['Number', 'Date', 'Seller', 'Source', 'Payment', 'Items', 'Subtotal EUR', 'Discount EUR', 'Shipping EUR', 'Expenses EUR', 'Corrections EUR', 'Total EUR', 'Reversed'], purchases(b).map(p => [p.no, p.date, p.person, p.source, PAYMENT[p.payment], p.count, money(p.subtotal), money(p.discount), money(p.shipping), money(p.expenses), money(p.corrected), money(p.total), p.reversed ? 'yes' : ''])),
     sales: csv(['Number', 'Date', 'Buyer', 'Order', 'Place', 'Items', 'Discounts EUR', 'Gross revenue EUR', 'Shipping charged EUR', 'Shipping paid EUR', 'Platform fees EUR', 'Other expenses EUR', 'Net revenue EUR', 'Acquisition cost EUR', 'Net profit EUR', 'ROI %', 'Reversed'], sales(b).map(s => [s.no, s.date, s.buyer, s.ref, s.source, s.names.join(', '), money(s.discount), money(s.gross), money(s.charged), money(s.shipping), money(s.fees), money(s.other), money(s.net), s.known ? money(s.cost) : 'unknown', money(s.profit), s.roi ?? '', s.reversed ? 'yes' : ''])),
+    listings: csv(['Marketplace', 'Status', 'Card', 'Title', 'Asking price EUR', 'Published', 'Link'], listings(b).map(l => [MARKETS[l.marketplace].name, l.status, name(l.item_id)[0], l.title, money(l.price_cents), l.published_at?.slice(0, 10), l.url])),
     expenses: csv(['Date', 'Type', 'Description', 'Amount EUR'], b.all('additional_expenses').map(e => [e.incurred_on, e.category_code, e.description, money(e.amount_cents)])) }
 }
 const HOW = `DEFSUNETCG backup

@@ -8,6 +8,7 @@ export const PAGES: Page[] = [
   p('sealed', 'Sealed Products', 'M4 8l8-4 8 4v9l-8 4-8-4zM4 8l8 4 8-4M12 12v9'),
   p('collections', 'Collections', 'M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v5H4zM14 15h6v5h-6z', 3, 'Track how complete each set is, and build your own lists.'),
   p('sell', 'Sell', 'M4 12V4h8l8 8-8 8zM8 8h.01'),
+  p('listings', 'Listing Assistant', 'M4 5h16v14H4zM8 9h8M8 13h5M16 16l1.5 1.5L20 14.5'),
   p('purchases', 'Purchases', 'M12 4v12M7 11l5 5 5-5M4 20h16'),
   p('trades', 'Trades', 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4'),
   p('history', 'Transaction History', 'M12 7v5l3 2M12 3a9 9 0 1 1-9 9M3 5v5h5'),
@@ -20,9 +21,9 @@ export const PAGES: Page[] = [
 const at = (...ids: string[]) => ids.map(i => PAGES.find(p => p.id === i)!)
 export const ICON = Object.fromEntries(PAGES.map(p => [p.id, p.icon]))
 /** Computer sidebar */
-export const GROUPS = [{ name: 'Overview', pages: at('home', 'analytics', 'reports') }, { name: 'Inventory', pages: at('inventory', 'sealed', 'collections') }, { name: 'Trading', pages: at('sell', 'purchases', 'trades', 'history') }, { name: 'Prices', pages: at('prices', 'alerts') }, { name: 'Tools', pages: at('scan', 'calculator', 'backups', 'settings') }]
+export const GROUPS = [{ name: 'Overview', pages: at('home', 'analytics', 'reports') }, { name: 'Inventory', pages: at('inventory', 'sealed', 'collections') }, { name: 'Trading', pages: at('sell', 'listings', 'purchases', 'trades', 'history') }, { name: 'Prices', pages: at('prices', 'alerts') }, { name: 'Tools', pages: at('scan', 'calculator', 'backups', 'settings') }]
 /** Phone: everything that is not in the bottom bar */
-export const MORE = [{ name: 'Activity', pages: at('history', 'purchases', 'trades') }, { name: 'Collection', pages: at('collections', 'sealed') }, { name: 'Prices', pages: at('prices', 'alerts') }, { name: 'Insight', pages: at('analytics', 'reports') }, { name: 'Tools', pages: at('calculator', 'backups', 'settings') }]
+export const MORE = [{ name: 'Selling', pages: at('listings') }, { name: 'Activity', pages: at('history', 'purchases', 'trades') }, { name: 'Collection', pages: at('collections', 'sealed') }, { name: 'Prices', pages: at('prices', 'alerts') }, { name: 'Insight', pages: at('analytics', 'reports') }, { name: 'Tools', pages: at('calculator', 'backups', 'settings') }]
 const ALIAS: Record<string, string> = { '': 'home', dashboard: 'home', scanner: 'scan', sales: 'sell-history', backup: 'backups' }
 export const clean = (r: string) => ALIAS[r] ?? r
 /** The menu entry a screen belongs to */
@@ -32,8 +33,9 @@ export function parent(route: string) {
   if (route.startsWith('item-') || route === 'add-card') return 'inventory'
   if (/^(tx|expense)-/.test(route)) return 'history'
   if (route.startsWith('purchase-')) return 'purchases'
+  if (route.startsWith('listing-')) return 'listings'
   if (route.startsWith('trade-')) return 'trades'
   if (route === 'open-new') return 'sealed'
   return ['sync', 'design'].includes(route) ? 'settings' : route
 }
-export const TAB = (page: string) => page === 'home' ? 'home' : ['inventory', 'sealed', 'collections'].includes(page) ? 'inventory' : page === 'scan' ? 'scan' : page === 'sell' ? 'sell' : 'more'
+export const TAB = (page: string) => page === 'home' ? 'home' : ['inventory', 'sealed', 'collections'].includes(page) ? 'inventory' : page === 'scan' ? 'scan' : ['sell', 'listings'].includes(page) ? 'sell' : 'more'

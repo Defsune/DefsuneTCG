@@ -189,10 +189,11 @@ export class Book {
     this.add('card_lots', { id: p.id, name: p.name, percent: p.percent, discount_cents: p.discount_cents ?? 0, notes: p.notes ?? null, priced_at: p.priced_at, version: 1, deleted_at: null })
     for (const x of p.items) { if (!this.get('inventory_items', x.item_id)) stop('ITEM_NOT_FOUND'); this.add('card_lot_items', { id: x.id, lot_id: p.id, item_id: x.item_id, market_value_cents: x.market_value_cents ?? null }) }
   }
-  private create(p: any) { const v = { ...p.values }; if (v.item_id && !this.get('inventory_items', v.item_id)) stop('ITEM_NOT_FOUND'); if (p.table === 'receipts' && !this.get('transactions', v.transaction_id)) stop('TRANSACTION_NOT_FOUND'); if (['item_valuations', 'price_points'].includes(p.table)) v.eur_cents = toCents(v.amount_minor, v.currency_code, v.eur_per_unit); this.add(p.table, v) }
+  private create(p: any) { const v = { ...p.values }; if (v.item_id && !this.get('inventory_items', v.item_id)) stop('ITEM_NOT_FOUND'); if (p.table === 'listings') { if (!v.item_id) stop('ITEM_NOT_FOUND'); if (!HELD.includes(this.get('inventory_items', v.item_id)!.status)) stop('ITEM_ALREADY_LEFT'); const another = v.another; delete v.another; if (!another && this.by('listings', 'item_id', v.item_id).some(l => !l.deleted_at && l.status !== 'ended' && l.marketplace === v.marketplace)) stop('LISTING_EXISTS') } if (p.table === 'receipts' && !this.get('transactions', v.transaction_id)) stop('TRANSACTION_NOT_FOUND'); if (['item_valuations', 'price_points'].includes(p.table)) v.eur_cents = toCents(v.amount_minor, v.currency_code, v.eur_per_unit); this.add(p.table, v) }
   private edit(p: any) {
     const r = this.get(p.table, p.key) ?? stop('RECORD_NOT_FOUND'), ok: Row = {}
     for (const [k, v] of Object.entries(p.changes)) if (r[k] !== v && (r[k] ?? null) === (p.base?.[k] ?? null)) ok[k] = v
+    if (p.table === 'listings' && ('item_id' in ok || 'marketplace' in ok)) stop('LISTING_IS_FIXED')   // a listing always belongs to the same copy and marketplace
     if (p.table === 'inventory_items' && 'status' in ok && !(HELD.includes(ok.status) && HELD.includes(r.status))) stop('STATUS_NEEDS_A_TRANSACTION')
     if (Object.keys(ok).length) this.change(p.table, p.key, ok)
   }
