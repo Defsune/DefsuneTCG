@@ -1,0 +1,13 @@
+node_modules
+dist
+site
+phone
+preview.html
+.preview
+.env*
+*.zip
+*.csv
+*.jpg
+*.jpeg
+*.webp
+defsunetcg-backup-*

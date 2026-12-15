@@ -1,0 +1,13 @@
+import { useId, type ReactNode } from 'react'
+import { cents, pct, type Either } from '../lib/sale'
+import { eur } from '../ui'
+const bad = (t: string, mode: '€' | '%' = '€') => !!t.trim() && (mode === '€' ? cents(t) : pct(t)) == null
+export function Money({ label, value, set, hint, hide, placeholder = '0.00', after }: { label: string; value: string; set: (v: string) => void; hint?: ReactNode; hide?: boolean; placeholder?: string; after?: ReactNode }) {
+  const id = useId(), wrong = bad(value); return <div className="field"><label htmlFor={id} className={hide ? 'sr' : ''}>{label}</label><span className="unit"><i>€</i><input id={id} inputMode="decimal" autoComplete="off" value={value} placeholder={placeholder} aria-invalid={wrong} onChange={e => set(e.target.value)} />{after}</span>{wrong ? <span className="hint loss">Write an amount such as 12.50</span> : hint && <span className="hint">{hint}</span>}</div>
+}
+export function EitherField({ label, value, set, worth }: { label: string; value: Either; set: (v: Either) => void; worth: number }) {
+  const id = useId(), wrong = bad(value.text, value.mode); return <div className="field"><label htmlFor={id}>{label}</label><span className="unit"><input id={id} style={{ paddingLeft: 16 }} inputMode="decimal" autoComplete="off" value={value.text} placeholder="0" aria-invalid={wrong} onChange={e => set({ ...value, text: e.target.value })} /><span className="flip" role="group" aria-label={label + ' as'}>{(['€', '%'] as const).map(m => <button key={m} type="button" aria-pressed={value.mode === m} onClick={() => set({ ...value, mode: m })}>{m}</button>)}</span></span>{wrong ? <span className="hint loss">Write a number such as {value.mode === '%' ? '5' : '12.50'}</span> : value.mode === '%' && worth > 0 && <span className="hint">{eur(worth)}</span>}</div>
+}
+export const Text = ({ label, value, set, ...more }: { label: string; value: string; set: (v: string) => void; type?: string; max?: string; placeholder?: string }) => <label className="field">{label}<input value={value} onChange={e => set(e.target.value)} {...more} /></label>
+export const Pick = ({ label, value, set, options, any }: { label: string; value: string; set: (v: string) => void; options: (readonly [string, string])[]; any?: string }) => <label className="field">{label}<select value={value} onChange={e => set(e.target.value)}>{any != null && <option value="">{any}</option>}{options.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>
+export const Sum = ({ rows }: { rows: ([string, ReactNode, string?] | false)[] }) => <dl className="sum">{rows.filter(r => !!r).map(([n, v, c]) => <div key={n} className={c}><dt>{n}</dt><dd className="num">{v}</dd></div>)}</dl>

@@ -1,0 +1,39 @@
+export type Page = { id: string; name: string; icon: string; stage?: number; about?: string }
+const p = (id: string, name: string, icon: string, stage?: number, about?: string): Page => ({ id, name, icon, stage, about })
+export const PAGES: Page[] = [
+  p('home', 'Home', 'M4 11l8-7 8 7v9h-5v-6H9v6H4z'),
+  p('analytics', 'Analytics', 'M4 20V10M10 20V4M16 20v-7M21 20H3'),
+  p('reports', 'Reports', 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h6'),
+  p('inventory', 'Card Inventory', 'M8 3h11v15H8zM8 6H5v15h11v-3'),
+  p('sealed', 'Sealed Products', 'M4 8l8-4 8 4v9l-8 4-8-4zM4 8l8 4 8-4M12 12v9'),
+  p('collections', 'Collections', 'M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v5H4zM14 15h6v5h-6z', 3, 'Track how complete each set is, and build your own lists.'),
+  p('sell', 'Sell', 'M4 12V4h8l8 8-8 8zM8 8h.01'),
+  p('purchases', 'Purchases', 'M12 4v12M7 11l5 5 5-5M4 20h16'),
+  p('trades', 'Trades', 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4'),
+  p('history', 'Transaction History', 'M12 7v5l3 2M12 3a9 9 0 1 1-9 9M3 5v5h5'),
+  p('prices', 'Price Tracking', 'M3 17l6-6 4 4 8-8M15 7h6v6', 8, 'See price history from Cardmarket, eBay, Alt, Komp and Card Ladder.'),
+  p('alerts', 'Price Alerts', 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4', 8, 'Be told when a card rises above or falls below the price you choose.'),
+  p('scan', 'Scan', 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M4 12h16'),
+  p('calculator', 'Calculator', 'M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01'),
+  p('backups', 'Backups', 'M12 15V4M8 8l4-4 4 4M4 14v6h16v-6'),
+  p('settings', 'Settings', 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4')]
+const at = (...ids: string[]) => ids.map(i => PAGES.find(p => p.id === i)!)
+export const ICON = Object.fromEntries(PAGES.map(p => [p.id, p.icon]))
+/** Computer sidebar */
+export const GROUPS = [{ name: 'Overview', pages: at('home', 'analytics', 'reports') }, { name: 'Inventory', pages: at('inventory', 'sealed', 'collections') }, { name: 'Trading', pages: at('sell', 'purchases', 'trades', 'history') }, { name: 'Prices', pages: at('prices', 'alerts') }, { name: 'Tools', pages: at('scan', 'calculator', 'backups', 'settings') }]
+/** Phone: everything that is not in the bottom bar */
+export const MORE = [{ name: 'Activity', pages: at('history', 'purchases', 'trades') }, { name: 'Collection', pages: at('collections', 'sealed') }, { name: 'Prices', pages: at('prices', 'alerts') }, { name: 'Insight', pages: at('analytics', 'reports') }, { name: 'Tools', pages: at('calculator', 'backups', 'settings') }]
+const ALIAS: Record<string, string> = { '': 'home', dashboard: 'home', scanner: 'scan', sales: 'sell-history', backup: 'backups' }
+export const clean = (r: string) => ALIAS[r] ?? r
+/** The menu entry a screen belongs to */
+export function parent(route: string) {
+  if (PAGES.some(p => p.id === route)) return route
+  if (/^(sell|quick)-/.test(route)) return 'sell'
+  if (route.startsWith('item-') || route === 'add-card') return 'inventory'
+  if (/^(tx|expense)-/.test(route)) return 'history'
+  if (route.startsWith('purchase-')) return 'purchases'
+  if (route.startsWith('trade-')) return 'trades'
+  if (route === 'open-new') return 'sealed'
+  return ['sync', 'design'].includes(route) ? 'settings' : route
+}
+export const TAB = (page: string) => page === 'home' ? 'home' : ['inventory', 'sealed', 'collections'].includes(page) ? 'inventory' : page === 'scan' ? 'scan' : page === 'sell' ? 'sell' : 'more'

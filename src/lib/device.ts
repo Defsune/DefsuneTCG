@@ -1,0 +1,82 @@
+// Everything the app keeps on this phone. The collection is a list of changes, in order; every screen is worked out from it.
+// Separate areas: real = your collection, test = invented data, previous = what a restore replaced (so it can be undone).
+import type { Op } from './book'
+export type Space = 'real' | 'test'
+export type Change = Op & { operation_id: string; created_at: string; label: string }
+export type Photo = { id: string; item_id: string; sha256: string; width: number; height: number; blob: Blob; thumb: string; before?: number }
+/** When the same picture is used for several cards it is stored once; the others point to it. */
+type Stored = Omit<Photo, 'blob'> & { area: Area; blob?: Blob; same?: string }
+type Area = Space | 'previous'
+/** An official card picture, kept once however many copies you own. "key" says exactly which card it is. */
+export type Picture = { key: string; sha256: string; type: string; width: number; height: number; blob: Blob; thumb: Blob; at: number }
+type Kept = Omit<Picture, 'blob'> & { blob?: Blob; same?: string }
+/** Ties a physical card to its official picture. "who" is the card it was made for, so an edited card never keeps a wrong picture. */
+export type Link = { item_id: string; key: string; who: string }
+let opening: Promise<IDBDatabase> | null = null
+export const req = <T>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
+const open = () => opening ??= new Promise((ok, no) => {
+  const r = indexedDB.open('defsunetcg-device', 2)
+  r.onupgradeneeded = e => { const d = r.result; if (e.oldVersion < 1) { d.createObjectStore('changes', { keyPath: ['area', 'n'] }); d.createObjectStore('photos', { keyPath: ['area', 'id'] }); d.createObjectStore('meta') } if (e.oldVersion < 2) { d.createObjectStore('pictures', { keyPath: 'key' }); d.createObjectStore('links', { keyPath: ['area', 'item_id'] }) } }
+  r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); opening = null }; ok(r.result) }
+  r.onerror = () => { opening = null; no(r.error) }
+})
+const STORES = ['changes', 'photos', 'meta', 'pictures', 'links'] as const
+type Store = typeof STORES[number]
+/** All or nothing. It only resolves once the phone reports that the data is written. */
+async function tx<T>(mode: IDBTransactionMode, work: (s: (n: Store) => IDBObjectStore) => Promise<T>): Promise<T> {
+  const t = (await open()).transaction(STORES, mode, { durability: 'strict' }), done = new Promise<void>((ok, no) => { t.oncomplete = () => ok(); t.onabort = () => no(t.error ?? new Error('NOT_SAVED')) })
+  done.catch(() => {}); let v: T
+  try { v = await work(n => t.objectStore(n)) } catch (e) { try { t.abort() } catch { /* already over */ } throw e }
+  await done; return v
+}
+const range = (a: Area) => IDBKeyRange.bound([a], [a, []])
+export const getMeta = <T>(k: string) => tx('readonly', s => req(s('meta').get(k)) as Promise<T | undefined>)
+export const setMeta = (k: string, v: unknown) => tx('readwrite', async s => { v === undefined ? s('meta').delete(k) : s('meta').put(v, k) })
+export const changes = async (a: Area): Promise<Change[]> => (await tx('readonly', s => req(s('changes').getAll(range(a))))).map((r: any) => r.op)
+export const photos = async (a: Area): Promise<Photo[]> => { const l = await tx('readonly', s => req(s('photos').getAll(range(a)))) as Stored[], by = new Map(l.map(p => [p.id, p])); return l.map(({ area, same, ...p }) => ({ ...p, blob: p.blob ?? by.get(same!)?.blob })).filter((p): p is Photo => !!p.blob) }
+/** Adds changes after the ones this page already knows. If another tab saved something first, nothing is written. */
+export const append = (a: Area, known: number, list: Change[], photo?: Photo, same?: string) => tx('readwrite', async s => {
+  const last = await req(s('changes').openKeyCursor(range(a), 'prev')), n = last ? (last.key as any[])[1] as number : 0
+  if (n !== known) throw new Error('CHANGED_IN_ANOTHER_TAB')
+  list.forEach((op, i) => s('changes').add({ area: a, n: n + i + 1, op })); if (photo) { const { blob, before, ...rest } = photo; s('photos').put(same ? { area: a, ...rest, same } : { area: a, ...rest, blob }) }
+})
+/** Replaces an area in one step. What was there moves to "previous". */
+export const replace = (a: Area, list: Change[], pics: Photo[], meta: Record<string, unknown> = {}, art?: { pictures: Picture[]; links: Link[] }) => tx('readwrite', async s => {
+  const oldC = await req(s('changes').getAll(range(a))), oldP = await req(s('photos').getAll(range(a))), oldL = await req(s('links').getAll(range(a)))
+  if (a === 'real') { s('changes').delete(range('previous')); s('photos').delete(range('previous')); s('links').delete(range('previous')); for (const r of oldL) s('links').put({ ...r, area: 'previous' }); for (const r of oldC) s('changes').put({ ...r, area: 'previous' }); for (const r of oldP) s('photos').put({ ...r, area: 'previous' }) }
+  s('changes').delete(range(a)); s('photos').delete(range(a))
+  list.forEach((op, i) => s('changes').put({ area: a, n: i + 1, op })); const first = new Map<string, string>(); for (const { blob, before, ...p } of pics) { const same = first.get(p.sha256); if (!same) first.set(p.sha256, p.id); s('photos').put(same ? { area: a, ...p, same } : { area: a, ...p, blob }) }
+  if (art) { s('links').delete(range(a)); for (const l of art.links) s('links').put({ area: a, ...l }); for (const p of art.pictures) if (!await req(s('pictures').getKey(p.key))) s('pictures').put(p) }
+  for (const [k, v] of Object.entries(meta)) v === undefined ? s('meta').delete(k) : s('meta').put(v, k)
+})
+const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('')
+export const sha256 = async (d: string | ArrayBuffer) => hex(await crypto.subtle.digest('SHA-256', typeof d === 'string' ? new TextEncoder().encode(d) : d))
+
+async function scaled(src: ImageBitmap, max: number) { const k = Math.min(1, max / Math.max(src.width, src.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(src.width * k)); c.height = Math.max(1, Math.round(src.height * k)); c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height); return c }
+const jpeg = (c: HTMLCanvasElement, q: number) => new Promise<Blob>((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('PHOTO_NOT_READ')), 'image/jpeg', q))
+/** Shrinks a photo for storage (about 200 to 400 kB) and makes its small preview. Location data in the original is not kept. */
+export async function makePhoto(file: Blob, item_id: string): Promise<Photo> {
+  let img: ImageBitmap; try { img = await createImageBitmap(file) } catch { throw new Error('PHOTO_NOT_READ') }
+  const big = await scaled(img, 1600), small = await scaled(img, 260); let blob = await jpeg(big, .84); if (blob.size > 600_000) blob = await jpeg(big, .72); img.close()
+  return { id: crypto.randomUUID(), item_id, sha256: await sha256(await blob.arrayBuffer()), width: big.width, height: big.height, blob, thumb: small.toDataURL('image/jpeg', .72), before: file.size }
+}
+/** Two views for reading a card: the whole photo, and its lower part larger, where the small number is printed. */
+export async function readingViews(file: Blob): Promise<Blob[]> { const img = await createImageBitmap(file), whole = await scaled(img, 1500), h = Math.round(img.height * .34), low = await createImageBitmap(img, 0, img.height - h, img.width, h), strip = await scaled(low, 1500); img.close(); low.close(); return [await jpeg(whole, .88), await jpeg(strip, .9)] }
+
+/** Checks that a download really is a picture, keeps it compact, and makes its small version. */
+export async function makePicture(key: string, file: Blob): Promise<Picture> {
+  let img: ImageBitmap; try { img = await createImageBitmap(file) } catch { throw new Error('PHOTO_NOT_READ') }
+  const out = async (c: HTMLCanvasElement, q: number) => new Promise<Blob>((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('PHOTO_NOT_READ')), 'image/webp', q))
+  let blob = file.type ? file : new Blob([file], { type: 'image/webp' }); if (blob.size > 160_000) { const less = await out(await scaled(img, 825), .84); if (less.size < blob.size) blob = less }
+  const thumb = await out(await scaled(img, 300), .8), r = { key, sha256: await sha256(await blob.arrayBuffer()), type: blob.type, width: img.width, height: img.height, blob, thumb, at: Date.now() }; img.close(); return r
+}
+export const pictures = async (): Promise<Picture[]> => { const l = await tx('readonly', s => req(s('pictures').getAll())) as Kept[], by = new Map(l.map(p => [p.key, p])); return l.map(({ same, ...p }) => ({ ...p, blob: p.blob ?? by.get(same!)?.blob })).filter((p): p is Picture => !!p.blob) }
+/** Saved once. If another card already has exactly the same picture, only a pointer is stored. */
+export const savePicture = (p: Picture) => tx('readwrite', async s => { const all = await req(s('pictures').getAll()) as Kept[], twin = all.find(x => x.sha256 === p.sha256 && x.blob && x.key !== p.key); const { blob, ...rest } = p; s('pictures').put(twin ? { ...rest, same: twin.key } : p) })
+export const links = async (a: Area): Promise<Link[]> => (await tx('readonly', s => req(s('links').getAll(range(a))))).map(({ area, ...l }: any) => l)
+export const saveLinks = (a: Area, l: Link[]) => tx('readwrite', async s => { l.forEach(x => s('links').put({ area: a, ...x })) })
+export const dropLink = (a: Area, item_id: string) => tx('readwrite', async s => { s('links').delete([a, item_id]) })
+/** Removes pictures that no card uses any more, for example after choosing a card and not saving it. */
+export const prunePictures = () => tx('readwrite', async s => { const all = await req(s('pictures').getAll()) as Kept[], used = new Set((await req(s('links').getAll())).map((l: any) => l.key)), keep = all.filter(p => used.has(p.key) || Date.now() - p.at < 864e5), held = new Set(keep.flatMap(p => [p.key, p.same ?? ''])); for (const p of all) if (!held.has(p.key)) s('pictures').delete(p.key) })
+/** Frees the space of photos you removed. One that another card still shares is kept. */
+export const dropPhotos = (a: Area, dead: Set<string>) => tx('readwrite', async s => { const all = await req(s('photos').getAll(range(a))) as Stored[], held = new Set(all.filter(p => !dead.has(p.id)).flatMap(p => [p.id, p.same ?? ''])); for (const p of all) if (!held.has(p.id)) s('photos').delete([a, p.id]) })

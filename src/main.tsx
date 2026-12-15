@@ -1,0 +1,82 @@
+import { Component, useEffect, useState, type ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { GROUPS, ICON, PAGES, TAB, parent } from './nav'
+import * as auth from './lib/auth'
+import { getMeta, setMeta } from './lib/idb'
+import { startSync, sync, onChange } from './lib/sync'
+import { applyUpdate, installState, onInstall, startInstall } from './lib/install'
+import { Brand, Icon, LOGO, PREVIEW, to, useRoute } from './ui'
+import { Connect, Login, SecondStep } from './screens/entry'
+import { Analytics, Coming, Home, Reports } from './screens/home'
+import { Inventory, ItemPage } from './screens/inventory'
+import { Scan } from './screens/scan'
+import { NewSale, QuickSell, Sell } from './screens/sell'
+import { Calculator } from './screens/calculator'
+import { History, NewExpense, TxPage } from './screens/history'
+import { Backup, Design, More, Settings, SyncCentre, SyncPill } from './screens/system'
+import { NewOpening, NewPurchase, NewTrade } from './screens/acquire'
+import { Backups, Banner, NoSync, PhoneSettings, Pill, Welcome } from './screens/phone'
+import { openLast } from './lib/store'
+import { AddCard } from './screens/add'
+import { preloadCards, useCards } from './lib/cards'
+import { keepPictures, startSite } from './lib/pictures'
+import { useItems } from './screens/parts'
+import { startCopy } from './lib/copy'
+
+function Screen({ route, email, signedOut }: { route: string; email: string; signedOut: () => void }) {
+  const rest = route.slice(route.indexOf('-') + 1), page = PAGES.find(p => p.id === route)
+  if (route.startsWith('item-')) return <ItemPage key={rest} id={rest} />
+  if (route.startsWith('tx-')) return <TxPage key={rest} id={rest} />
+  if (route.startsWith('quick-')) return <QuickSell key={rest} id={rest} />
+  switch (route) {
+    case 'home': return <Home />; case 'analytics': return <Analytics />; case 'reports': return <Reports />
+    case 'inventory': return <Inventory key="cards" />; case 'sealed': return <Inventory key="sealed" sealed />; case 'scan': return <Scan />
+    case 'sell': return <Sell />; case 'sell-new': return <NewSale />; case 'sell-quick': return <QuickSell />; case 'sell-select': return <Inventory key="choose" choose />; case 'sell-calculator': return <Calculator sale />; case 'sell-history': return <History key="s" only="sale" />
+    case 'purchases': return <History key="p" only="purchase" />; case 'trades': return <History key="t" only="trade" />; case 'history': return <History key="h" />; case 'expense-new': return <NewExpense />; case 'calculator': return <Calculator />
+    case 'add-card': return <AddCard />; case 'purchase-new': return <NewPurchase own={false} />; case 'purchase-own': return <NewPurchase own />; case 'trade-new': return <NewTrade />; case 'open-new': return <NewOpening />
+    case 'settings': return PREVIEW ? <PhoneSettings /> : <Settings email={email} signedOut={signedOut} />; case 'sync': return PREVIEW ? <NoSync /> : <SyncCentre />; case 'backups': return PREVIEW ? <Backups /> : <Backup />; case 'design': return <Design />; case 'more': return <More />
+  }
+  return page ? <Coming page={page} group={GROUPS.find(g => g.pages.includes(page))!.name} /> : <div className="empty"><h1>Page not found</h1><a className="btn primary" href={to('home')}>Open Home</a></div>
+}
+function Shell({ email, signedOut }: { email: string; signedOut: () => void }) {
+  const route = useRoute(), here = parent(route), tabNow = TAB(here), cur = (on: boolean) => on ? 'page' as const : undefined
+  const [inst, setInst] = useState(installState()); useEffect(() => onInstall(() => setInst(installState())), [])
+  const tab = (id: string, n: string, d: string, c = '') => <a key={id} className={c} href={to(id)} aria-current={cur(tabNow === id)}><Icon d={d} size={id === 'scan' ? 24 : 21} />{n}</a>
+  return <div className="shell"><a className="skip btn" href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')!.focus() }}>Skip to content</a>
+    <nav className="rail" aria-label="Main"><Brand />{GROUPS.map(g => <div className="group" key={g.name}><span>{g.name}</span>{g.pages.map(p => <a key={p.id} className="link" href={to(p.id)} aria-current={cur(here === p.id)}><Icon d={p.icon} size={18} />{p.name}</a>)}</div>)}</nav>
+    <main className="main" id="main" tabIndex={-1} style={{ outline: 'none' }}>{PREVIEW && <Banner />}<div className="topbar"><Brand />{PREVIEW ? <Pill /> : <SyncPill />}<a className="btn desk" href={to('scan')}>Scan card</a><a className="btn primary desk" href={to('sell-new')}>New sale</a></div><Screen route={route} email={email} signedOut={signedOut} /></main>
+    <nav className="tabs-bottom" aria-label="Main, compact">{tab('home', 'Home', ICON.home)}{tab('inventory', 'Inventory', ICON.inventory)}{tab('scan', 'Scan', ICON.scan, 'scan')}{tab('sell', 'Sell', ICON.sell)}{tab('more', 'More', 'M4 7h16M4 12h16M4 17h16')}</nav>
+    {inst.updateReady && <div className="toast" role="status"><span>An update is ready.</span><button className="btn primary" onClick={applyUpdate}>Update now</button></div>}</div>
+}
+type Stage = 'loading' | 'connect' | 'login' | 'second' | 'app'
+let started = false
+function App() {
+  const [stage, setStage] = useState<Stage>('loading'), [email, setEmail] = useState(''), [again, setAgain] = useState(false)
+  const decide = async () => {
+    if (!(await auth.loadConfig())) return setStage('connect')
+    const s = await auth.getSession(); if (!s) return setStage('login')
+    setEmail(s.user.email)
+    if (!auth.isComplete(s)) return setStage('second')
+    setAgain(!!(await getMeta('login_needed'))); setStage('app'); if (!started) { started = true; startSync() } else void sync(true)
+  }
+  useEffect(() => { void decide(); return onChange(() => void getMeta('login_needed').then(x => setAgain(!!x)).catch(() => {})) }, [])
+  const [relog, setRelog] = useState(false)
+  if (stage === 'loading') return <main className="entry"><div><img className="logo" src={LOGO} alt="DEFSUNETCG" /></div></main>
+  if (stage === 'connect') return <Connect done={() => void decide()} />
+  if (stage === 'login' || relog) return <Login notice={relog ? 'Your records stay on this device.' : undefined} reconnect={relog ? undefined : () => void setMeta('config', undefined).then(() => setStage('connect'))} done={() => { setRelog(false); void decide() }} />
+  if (stage === 'second') return <SecondStep done={() => void decide()} cancel={() => void setMeta('session', undefined).then(() => setStage('login'))} />
+  return <><Shell email={email} signedOut={() => location.replace('/')} />{again && <div className="toast" role="status"><span>Log in to continue syncing.</span><button className="btn primary" onClick={() => setRelog(true)}>Log in</button></div>}</>
+}
+class Guard extends Component<{ children: ReactNode }, { broken: boolean }> { state = { broken: false }; static getDerivedStateFromError() { return { broken: true } } render() { return this.state.broken ? <main className="entry"><div><img className="logo" src={LOGO} alt="DEFSUNETCG" /><div className="empty"><h1 style={{ fontSize: 26 }}>This screen stopped working</h1><p>Your saved records are safe on this device.</p><button className="btn primary" onClick={() => location.reload()}>Reload</button></div></div></main> : this.props.children } }
+/** Keeps the pictures of your cards on the phone while the app is open. */
+function Pictures() { const { list } = useItems(), cards = useCards(); useEffect(() => { if (cards.state !== 'ready') return; const run = () => void keepPictures(list.filter(i => i.kind === 'card')), t = setTimeout(run, 600); addEventListener('online', run); return () => { clearTimeout(t); removeEventListener('online', run) } }, [list, cards.state]); return null }
+function Phone() {
+  const [state, set] = useState<'loading' | 'welcome' | 'open' | 'broken'>('loading')
+  useEffect(() => { void openLast().then(x => { set(x ? 'open' : 'welcome'); void startCopy().catch(() => {}); preloadCards(); if (x === 'real') void navigator.storage?.persist?.().catch(() => {}) }).catch(() => set('broken')) }, [])
+  if (state === 'loading') return <main className="entry"><div><img className="logo" src={LOGO} alt="DEFSUNETCG" /></div></main>
+  if (state === 'broken') return <main className="entry"><div><img className="logo" src={LOGO} alt="DEFSUNETCG" /><div className="empty"><h1 style={{ fontSize: 26 }}>Your records could not be opened</h1><p>They are still stored on this phone and nothing was deleted. Don’t clear Chrome’s data. Tell Claude about this message.</p></div></div></main>
+  return state === 'welcome' ? <Welcome open={() => set('open')} /> : <><Pictures /><Shell email="" signedOut={() => {}} /></>
+}
+createRoot(document.getElementById('root')!).render(<Guard>{PREVIEW ? <Phone /> : <App />}</Guard>)
+startSite()
+if (!PREVIEW) void startInstall().catch(() => {})

@@ -1,0 +1,244 @@
+// The financial rules on this device. They mirror the database functions exactly (tests/parity.test.mjs compares both),
+// so a sale made offline shows the same figures the cloud will confirm later. Everything is whole cents.
+export type Row = Record<string, any>
+export type Op = { operation_type: string; payload: any; operation_id?: string; created_at?: string }
+const KEYS: Record<string, string> = { purchases: 'transaction_id', sales: 'transaction_id', trades: 'transaction_id', card_copies: 'item_id', sealed_units: 'item_id', item_exits: 'item_id', transaction_corrections: 'correction_transaction_id', settings: 'key', rarities: 'code' }
+export const keyOf = (table: string) => KEYS[table] ?? 'id'
+export const HELD = ['in_stock', 'at_grading', 'reserved']
+const DIGITS: Record<string, number> = { EUR: 2, USD: 2, GBP: 2, JPY: 0 }
+const stop = (code: string): never => { throw new Error(code) }
+const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
+
+/** Exact rounding, half away from zero, the way the database rounds. */
+const divide = (a: bigint, b: bigint) => { if (b < 0n) { a = -a; b = -b } const s = a < 0n ? -1n : 1n; return s * ((2n * a * s + b) / (2n * b)) }
+export function toCents(minor: number | null | undefined, currency = 'EUR', rate: number | string = 1) {
+  if (minor == null) return null
+  const [whole, part = ''] = String(rate).split('.')
+  return Number(divide(BigInt(minor) * BigInt(whole + part) * 100n, 10n ** BigInt(DIGITS[currency] + part.length)))
+}
+export const percent = (part: number, whole: number) => whole ? Number(divide(BigInt(part) * 10000n, BigInt(whole))) / 100 : null
+/** Splits an amount by weight without losing a cent. */
+export function share(total: number, weights: number[]): number[] {
+  const all = sum(weights), w = all ? weights : weights.map(() => 1), s = BigInt(all || weights.length)
+  const base = w.map(v => Number(BigInt(total) * BigInt(v) / s)); let left = total - sum(base)
+  w.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).forEach(([, i]) => { if (left > 0) { base[i]++; left-- } })
+  return base
+}
+
+export class Book {
+  tables = new Map<string, Map<string, Row>>()
+  private index = new Map<string, Map<string, Row[]>>()
+  private undo: (() => void)[] | null = null
+  private entry = 0
+  table(t: string) { let m = this.tables.get(t); if (!m) this.tables.set(t, m = new Map()); return m }
+  all(t: string): Row[] { return [...this.table(t).values()] }
+  get(t: string, key: string): Row | undefined { return this.table(t).get(String(key)) }
+  /** Rows of a table grouped by one column, kept until that table changes. */
+  by(t: string, column: string, value: string): Row[] {
+    const k = t + '.' + column; let m = this.index.get(k)
+    if (!m) { m = new Map(); for (const r of this.table(t).values()) { const v = String(r[column]); const l = m.get(v); l ? l.push(r) : m.set(v, [r]) } this.index.set(k, m) }
+    return m.get(String(value)) ?? []
+  }
+  put(t: string, row: Row) { this.write(t, String(row[keyOf(t)]), row) }
+  private write(t: string, key: string, row: Row | undefined) {
+    const m = this.table(t), before = m.get(key); this.undo?.push(() => { before ? m.set(key, before) : m.delete(key); this.forget(t) })
+    row ? m.set(key, row) : m.delete(key); this.forget(t)
+  }
+  private forget(t: string) { for (const k of this.index.keys()) if (k.startsWith(t + '.')) this.index.delete(k) }
+  private add(t: string, row: Row) { if (this.get(t, row[keyOf(t)])) stop('DUPLICATE_RECORD'); this.put(t, row) }
+  private change(t: string, key: string, values: Row) { const r = this.get(t, key); if (!r) return stop('RECORD_NOT_FOUND'); this.put(t, { ...r, ...values, ...('version' in r ? { version: r.version + 1 } : {}) }) }
+  private post(transaction_id: string | null, expense_id: string | null, item_id: string | null, origin_kind: string, account: string, amount_cents: number, posted_on: string) {
+    if (amount_cents) this.put('ledger_entries', { id: `local-${++this.entry}`, transaction_id, expense_id, item_id, origin_kind, account, amount_cents, posted_on })
+  }
+
+  /** Applies one change completely, or not at all. */
+  apply(op: Op): { status: 'applied' | 'rejected'; error_code?: string } {
+    this.undo = []
+    try {
+      const p = op.payload
+      switch (op.operation_type) {
+        case 'transaction.record': this.transaction(p); break
+        case 'transaction.correct': this.correct(p); break
+        case 'expense.record': this.expense(p); break
+        case 'lot.save': this.lot(p); break
+        case 'record.create': this.create(p); break
+        case 'record.edit': this.edit(p); break
+        default: stop('UNKNOWN_OPERATION')
+      }
+      return { status: 'applied' }
+    } catch (e) { for (const f of this.undo.reverse()) f(); return { status: 'rejected', error_code: (e as Error).message } } finally { this.undo = null }
+  }
+
+  private transaction(p: any) {
+    const k: string = p.kind, d: string = p.occurred_on, cur = p.currency_code ?? 'EUR', rate = p.eur_per_unit ?? 1
+    const ins: any[] = p.items_in ?? [], outs: any[] = p.items_out ?? [], c = (m: any) => toCents(m, cur, rate)!, t = p.id
+    if (!['purchase', 'sale', 'trade', 'initial_stock', 'opening', 'write_off'].includes(k)) stop('UNKNOWN_TRANSACTION_KIND')
+    if ((['purchase', 'initial_stock'].includes(k) && (!ins.length || outs.length)) || (['sale', 'write_off'].includes(k) && (!outs.length || ins.length)) || (k === 'trade' && (!ins.length || !outs.length)) || (k === 'opening' && outs.length !== 1)) stop('WRONG_ITEMS_FOR_KIND')
+    this.add('transactions', { id: t, kind: k, occurred_on: d, channel_id: p.channel_id ?? null, counterparty: p.counterparty ?? null, currency_code: cur, eur_per_unit: rate, notes: p.notes ?? null })
+    let shipMe = 0, shipBuyer = 0, fees = 0, other = 0
+    for (const x of p.shipping ?? []) { const v = c(x.amount_minor); this.add('shipping_costs', { id: x.id, transaction_id: t, paid_by: x.paid_by, carrier: x.carrier ?? null, tracking_number: x.tracking_number ?? null, original_amount_minor: x.amount_minor, amount_cents: v }); x.paid_by === 'me' ? shipMe += v : shipBuyer += v }
+    if (shipBuyer > 0 && k !== 'sale') stop('BUYER_SHIPPING_ONLY_ON_SALES')
+    for (const x of p.fees ?? []) { const v = c(x.amount_minor); this.add('platform_fees', { id: x.id, transaction_id: t, fee_type: x.fee_type, rate_percent: x.rate_percent ?? null, original_amount_minor: x.amount_minor, amount_cents: v }); fees += v }
+    for (const x of p.expenses ?? []) { const v = c(x.amount_minor); this.add('transaction_expenses', { id: x.id, transaction_id: t, category_code: x.category_code, description: x.description ?? null, original_amount_minor: x.amount_minor, amount_cents: v }); other += v }
+    if (['initial_stock', 'opening', 'write_off'].includes(k) && shipMe + fees + other > 0) stop('COSTS_NOT_ALLOWED_FOR_KIND')
+    const paid = c(p.cash_paid_minor ?? 0), received = c(p.cash_received_minor ?? 0)
+    if (k !== 'trade' && paid + received > 0) stop('CASH_ONLY_ON_TRADES')
+    const extra = shipMe + fees + other
+    // items leaving
+    const out = outs.map(x => c(x.amount_minor ?? 0)), none = out.map(() => 0), sale = k === 'sale'
+    const sFees = sale ? share(fees, out) : none, sShip = sale ? share(shipMe, out) : none, sBuyer = sale ? share(shipBuyer, out) : none, sOther = sale ? share(other, out) : none
+    let n = 0, totalOut = 0
+    outs.forEach((x, i) => {
+      n++; const it = this.get('inventory_items', x.item_id) ?? stop('ITEM_NOT_FOUND'), cost = it.total_cost_cents
+      if (this.get('item_exits', it.id) || it.status === 'voided') stop('ITEM_ALREADY_LEFT')
+      if (d < it.acquired_on) stop('DATE_BEFORE_ACQUISITION')
+      if (k === 'opening' && it.item_kind !== 'sealed') stop('ONLY_SEALED_CAN_BE_OPENED')
+      if (x.list_price_minor != null && x.list_price_minor - (x.discount_minor ?? 0) !== (x.amount_minor ?? 0)) stop('DISCOUNT_MISMATCH')
+      this.add('transaction_lines', { id: x.line_id, transaction_id: t, line_number: n, direction: 'out', item_id: it.id, original_amount_minor: x.amount_minor ?? 0, amount_cents: out[i], allocated_costs_cents: sFees[i] + sShip[i] + sOther[i], item_cost_cents: cost, list_price_cents: toCents(x.list_price_minor, cur, rate), discount_cents: c(x.discount_minor ?? 0), market_value_cents: x.market_value_cents ?? null })
+      this.add('item_exits', { item_id: it.id, transaction_line_id: x.line_id })
+      this.change('inventory_items', it.id, { status: sale ? 'sold' : k === 'trade' ? 'traded' : k === 'opening' ? 'opened' : 'lost', for_sale: false })
+      totalOut += cost; this.post(t, null, it.id, k, 'inventory', -cost, d)
+      if (sale) {
+        this.post(t, null, it.id, k, 'cost_of_sales', cost, d); this.post(t, null, it.id, k, 'sales_revenue', -out[i], d); this.post(t, null, it.id, k, 'shipping_charged', -sBuyer[i], d)
+        this.post(t, null, it.id, k, 'platform_fees', sFees[i], d); this.post(t, null, it.id, k, 'shipping_paid', sShip[i], d); this.post(t, null, it.id, k, 'sale_expenses', sOther[i], d)
+      } else if (k === 'write_off') this.post(t, null, it.id, k, 'write_off', cost, d)
+    })
+    // items arriving
+    const amt = ins.map(x => c(x.amount_minor ?? 0)); let gain = 0
+    if (ins.length) {
+      let costs = amt, extras = amt.map(() => 0)
+      if (k === 'purchase' || k === 'initial_stock') extras = share(extra, amt)
+      else { let pool = totalOut + paid + extra - received; if (pool < 0) { gain = -pool; pool = 0 } costs = share(pool, amt) }
+      ins.forEach((x, i) => {
+        n++; const total = costs[i] + extras[i]
+        this.add('inventory_items', { id: x.item_id, item_kind: x.item_kind, status: 'in_stock', location_id: x.location_id ?? null, acquired_on: d, acquisition_transaction_id: t, acquisition_channel_id: p.channel_id ?? null, acquisition_price_cents: costs[i], acquisition_extra_cents: extras[i], later_cost_cents: 0, total_cost_cents: total, cost_is_known: x.cost_is_known ?? true, for_sale: false, asking_price_cents: null, notes: x.notes ?? null, version: 1 })
+        if (x.item_kind === 'card') this.add('card_copies', { item_id: x.item_id, card_version_id: x.card_version_id, condition_code: x.condition_code ?? null, grading_company_code: x.grading_company_code ?? null, grade: x.grade ?? null, grade_label: x.grade_label ?? null, certificate_number: x.certificate_number ?? null, version: 1 })
+        else this.add('sealed_units', { item_id: x.item_id, sealed_product_id: x.sealed_product_id, seal_condition: x.seal_condition ?? 'sealed', version: 1 })
+        this.add('transaction_lines', { id: x.line_id, transaction_id: t, line_number: n, direction: 'in', item_id: x.item_id, original_amount_minor: x.amount_minor ?? 0, amount_cents: amt[i], allocated_costs_cents: extras[i], item_cost_cents: total, list_price_cents: null, discount_cents: 0, market_value_cents: x.market_value_cents ?? null })
+        this.post(t, null, x.item_id, k, 'inventory', total, d)
+      })
+    } else if (k === 'opening') this.post(t, null, outs[0].item_id, k, 'write_off', totalOut, d)
+    const items = sum(amt), sold = sum(out)
+    if (k === 'purchase') { this.add('purchases', { transaction_id: t, order_reference: p.order_reference ?? null, items_cents: items, shipping_cents: shipMe, fees_cents: fees + other, other_expenses_cents: other }); this.post(t, null, null, k, 'cash', -(items + extra), d) }
+    else if (k === 'initial_stock') this.post(t, null, null, k, 'initial_stock', -items, d)
+    else if (sale) { this.add('sales', { transaction_id: t, order_reference: p.order_reference ?? null, items_cents: sold, shipping_charged_cents: shipBuyer, shipping_paid_cents: shipMe, fees_cents: fees + other, other_expenses_cents: other, net_revenue_cents: sold + shipBuyer - extra }); this.post(t, null, null, k, 'cash', sold + shipBuyer - extra, d) }
+    else if (k === 'trade') {
+      if (paid && received) stop('CASH_BOTH_WAYS')
+      this.add('trades', { transaction_id: t, given_value_cents: sold, received_value_cents: items, cash_paid_cents: paid, cash_received_cents: received, extra_costs_cents: extra, immediate_gain_cents: gain })
+      this.post(t, null, null, k, 'cash', received - paid - extra, d); this.post(t, null, null, k, 'trade_gain', -gain, d)
+    }
+  }
+
+  reversalOf(id: string) { return this.by('transaction_corrections', 'original_transaction_id', id).find(c => c.correction_type === 'reversal') }
+  correctionsOfLine(id: string) { return sum(this.by('transaction_corrections', 'corrected_line_id', id).map(c => c.difference_cents)) }
+  private correct(p: any) {
+    const t = p.id, d = p.occurred_on, o = this.get('transactions', p.original_transaction_id) ?? stop('TRANSACTION_NOT_FOUND')
+    if (o.kind === 'correction') stop('CANNOT_CORRECT_A_CORRECTION')
+    if (this.reversalOf(o.id)) stop('ALREADY_REVERSED')
+    if (!p.reason) stop('REASON_NEEDED')
+    this.add('transactions', { id: t, kind: 'correction', occurred_on: d, channel_id: o.channel_id, counterparty: o.counterparty, currency_code: 'EUR', eur_per_unit: 1, notes: p.notes ?? null })
+    const note = { correction_transaction_id: t, kind: 'correction', original_transaction_id: o.id, reason: p.reason }
+    if (p.correction_type === 'amount') {
+      const ln = this.get('transaction_lines', p.corrected_line_id), diff: number = p.difference_cents
+      if (!ln || ln.transaction_id !== o.id) return stop('LINE_NOT_FOUND')
+      if (!diff) stop('NO_DIFFERENCE')
+      const before = this.correctionsOfLine(ln.id); this.add('transaction_corrections', { ...note, correction_type: 'amount', corrected_line_id: ln.id, difference_cents: diff })
+      if (o.kind === 'purchase') {
+        const exit = this.get('item_exits', ln.item_id), kind = exit && this.get('transactions', this.get('transaction_lines', exit.transaction_line_id)!.transaction_id)!.kind
+        if (kind && kind !== 'sale') stop('REVERSE_LATER_TRANSACTION_FIRST')
+        const it = this.get('inventory_items', ln.item_id)!; if (it.total_cost_cents + diff < 0) stop('AMOUNT_BELOW_ZERO')
+        this.change('inventory_items', it.id, { later_cost_cents: it.later_cost_cents + diff, total_cost_cents: it.total_cost_cents + diff })
+        kind ? this.post(t, null, it.id, 'sale', 'cost_of_sales', diff, d) : this.post(t, null, it.id, 'purchase', 'inventory', diff, d)
+        this.post(t, null, null, 'purchase', 'cash', -diff, d)
+      } else if (o.kind === 'sale') {
+        if (ln.amount_cents + diff + before < 0) stop('AMOUNT_BELOW_ZERO')
+        this.post(t, null, ln.item_id, 'sale', 'sales_revenue', -diff, d); this.post(t, null, null, 'sale', 'cash', diff, d)
+      } else stop('USE_REVERSAL_FOR_THIS_KIND')
+    } else if (p.correction_type === 'reversal') {
+      const lines = this.by('transaction_lines', 'transaction_id', o.id), amounts = this.by('transaction_corrections', 'original_transaction_id', o.id).filter(c => c.correction_type === 'amount').map(c => c.correction_transaction_id)
+      this.add('transaction_corrections', { ...note, correction_type: 'reversal', corrected_line_id: null, difference_cents: null })
+      if (lines.some(l => l.direction === 'in' && this.get('item_exits', l.item_id))) stop('REVERSE_LATER_TRANSACTION_FIRST')
+      const groups = new Map<string, Row>()
+      for (const id of [o.id, ...amounts]) for (const l of this.by('ledger_entries', 'transaction_id', id)) { const k = [l.item_id, l.origin_kind, l.account].join(), g = groups.get(k); g ? g.s += l.amount_cents : groups.set(k, { ...l, s: l.amount_cents }) }
+      for (const g of groups.values()) this.post(t, null, g.item_id, g.origin_kind, g.account, -g.s, d)
+      const left = (item: string, account: string) => sum(this.by('ledger_entries', 'item_id', item).filter(l => l.account === account).map(l => l.amount_cents))
+      for (const ln of lines) {
+        const moved = left(ln.item_id, 'cost_of_sales'); this.post(t, null, ln.item_id, o.kind, 'cost_of_sales', -moved, d); this.post(t, null, ln.item_id, o.kind, 'inventory', moved, d)
+        if (ln.direction === 'out') { this.write('item_exits', ln.item_id, undefined); this.change('inventory_items', ln.item_id, { status: 'in_stock' }) }
+        else { if (left(ln.item_id, 'inventory') !== 0) stop('CORRECT_ITEM_EXPENSES_FIRST'); this.change('inventory_items', ln.item_id, { status: 'voided', for_sale: false }) }
+      }
+    } else stop('UNKNOWN_CORRECTION_TYPE')
+  }
+  private expense(p: any) {
+    let cur = p.currency_code ?? 'EUR', rate = p.eur_per_unit ?? 1, m = p.amount_minor, c = toCents(m, cur, rate)!, tr = p.treatment, item = p.item_id ?? null, cat = p.category_code; const d = p.incurred_on
+    if ('corrects_expense_id' in p) {
+      const o = this.get('additional_expenses', p.corrects_expense_id) ?? stop('EXPENSE_NOT_FOUND'); if (o.corrects_expense_id) stop('CANNOT_CORRECT_A_CORRECTION')
+      if (this.by('additional_expenses', 'corrects_expense_id', o.id).length) stop('ALREADY_REVERSED'); if (!p.reason) stop('REASON_NEEDED')
+      cur = o.currency_code; rate = o.eur_per_unit; m = -o.original_amount_minor; c = -o.amount_cents; tr = o.treatment; item = o.item_id; cat = o.category_code
+    } else if (!(c > 0)) stop('AMOUNT_NEEDED')
+    if ((tr === 'item_cost') !== !!item) stop('ITEM_NEEDED')
+    if (item) { const it = this.get('inventory_items', item); if (!it || it.status === 'voided') stop('ITEM_NOT_FOUND'); if (this.get('item_exits', item)) stop('ITEM_ALREADY_LEFT') }
+    this.add('additional_expenses', { id: p.id, category_code: cat, description: p.description ?? null, incurred_on: d, treatment: tr, item_id: item, channel_id: p.channel_id ?? null, currency_code: cur, eur_per_unit: rate, original_amount_minor: m, amount_cents: c, corrects_expense_id: p.corrects_expense_id ?? null, correction_reason: p.reason ?? null })
+    if (tr === 'item_cost') { const it = this.get('inventory_items', item)!; this.change('inventory_items', item, { later_cost_cents: it.later_cost_cents + c, total_cost_cents: it.total_cost_cents + c }); this.post(null, p.id, item, 'expense', 'inventory', c, d) }
+    else this.post(null, p.id, null, 'expense', 'general_expense', c, d)
+    this.post(null, p.id, null, 'expense', 'cash', -c, d)
+  }
+  private lot(p: any) {
+    if (!p.items?.length) stop('LOT_IS_EMPTY')
+    this.add('card_lots', { id: p.id, name: p.name, percent: p.percent, discount_cents: p.discount_cents ?? 0, notes: p.notes ?? null, priced_at: p.priced_at, version: 1, deleted_at: null })
+    for (const x of p.items) { if (!this.get('inventory_items', x.item_id)) stop('ITEM_NOT_FOUND'); this.add('card_lot_items', { id: x.id, lot_id: p.id, item_id: x.item_id, market_value_cents: x.market_value_cents ?? null }) }
+  }
+  private create(p: any) { const v = { ...p.values }; if (v.item_id && !this.get('inventory_items', v.item_id)) stop('ITEM_NOT_FOUND'); if (['item_valuations', 'price_points'].includes(p.table)) v.eur_cents = toCents(v.amount_minor, v.currency_code, v.eur_per_unit); this.add(p.table, v) }
+  private edit(p: any) {
+    const r = this.get(p.table, p.key) ?? stop('RECORD_NOT_FOUND'), ok: Row = {}
+    for (const [k, v] of Object.entries(p.changes)) if (r[k] !== v && (r[k] ?? null) === (p.base?.[k] ?? null)) ok[k] = v
+    if (p.table === 'inventory_items' && 'status' in ok && !(HELD.includes(ok.status) && HELD.includes(r.status))) stop('STATUS_NEEDS_A_TRANSACTION')
+    if (Object.keys(ok).length) this.change(p.table, p.key, ok)
+  }
+
+  // ------------------------------------------------------------ figures
+  /** Latest known value of one item, optionally on an earlier day. */
+  value(item: string, day?: string): Row | undefined { let best: Row | undefined; for (const v of this.by('item_valuations', 'item_id', item)) if ((!day || v.valued_at.slice(0, 10) <= day) && (!best || v.valued_at >= best.valued_at)) best = v; return best }
+  /** Profit on a sold item, after its part of every cost. */
+  realised(item: string) { return 0 - sum(this.by('ledger_entries', 'item_id', item).filter(l => ['sales_revenue', 'shipping_charged', 'platform_fees', 'shipping_paid', 'sale_expenses', 'cost_of_sales'].includes(l.account)).map(l => l.amount_cents)) }
+  figures() {
+    const a: Row = {}, n = (k: string) => a[k] ?? 0; let bought = 0
+    for (const l of this.table('ledger_entries').values()) { a[l.account] = n(l.account) + l.amount_cents; if (l.account === 'cash' && l.origin_kind === 'purchase') bought -= l.amount_cents }
+    let value = 0, unreal = 0, compared = 0, items = 0, noValue = 0, noCost = 0; const count: Row = { available: 0, sold: 0, traded: 0, sealed: 0 }
+    for (const i of this.table('inventory_items').values()) {
+      const held = HELD.includes(i.status), card = i.item_kind === 'card'
+      if (card && i.status === 'sold') count.sold++; if (card && i.status === 'traded') count.traded++
+      if (!held) continue
+      items++; card ? count.available++ : count.sealed++; const v = this.value(i.id)?.eur_cents
+      if (v == null) noValue++; else value += v
+      if (!i.cost_is_known) noCost++; else if (v != null) { unreal += v - i.total_cost_cents; compared += i.total_cost_cents }
+    }
+    const gross = -(n('sales_revenue') + n('shipping_charged')), fees = n('platform_fees') + n('sale_expenses'), ship = n('shipping_paid'), cogs = n('cost_of_sales'), general = n('general_expense'), woff = n('write_off'), net = gross - fees - ship, realised = net - cogs - n('trade_gain'), invested = n('inventory') + cogs + woff
+    return { current_acquisition_cost_cents: n('inventory'), lifetime_acquisition_cost_cents: invested, gross_sales_cents: gross, net_sales_revenue_cents: net, cost_of_sales_cents: cogs, realised_profit_cents: realised, realised_profit_percent: percent(net - cogs, cogs),
+      collection_value_cents: value, unrealised_profit_cents: unreal, unrealised_profit_percent: percent(unreal, compared), total_expenses_cents: fees + ship + general, general_expenses_cents: general, write_offs_cents: woff, overall_result_cents: realised - general - woff,
+      items_held: items, items_without_value: noValue, items_without_known_cost: noCost, overall_roi_percent: percent(realised - general - woff + unreal, invested), total_purchases_cents: bought, cards_available: count.available, cards_sold: count.sold, cards_traded: count.traded, sealed_available: count.sealed }
+  }
+  /** Money in and out per month (or per any other part of an entry). */
+  monthly(part: (l: Row) => string | null = l => l.posted_on.slice(0, 7)) {
+    const m = new Map<string, { month: string; sales_cents: number; purchases_cents: number; expenses_cents: number; realised_profit_cents: number }>()
+    for (const l of this.table('ledger_entries').values()) {
+      const month = part(l); if (month == null) continue; let r = m.get(month); if (!r) m.set(month, r = { month, sales_cents: 0, purchases_cents: 0, expenses_cents: 0, realised_profit_cents: 0 })
+      const a = l.account, v = l.amount_cents
+      if (a === 'sales_revenue' || a === 'shipping_charged') r.sales_cents -= v
+      if (a === 'cash' && l.origin_kind === 'purchase') r.purchases_cents -= v
+      if (['platform_fees', 'shipping_paid', 'sale_expenses', 'general_expense'].includes(a)) r.expenses_cents += v
+      if (['sales_revenue', 'shipping_charged', 'platform_fees', 'shipping_paid', 'sale_expenses', 'cost_of_sales', 'trade_gain'].includes(a)) r.realised_profit_cents -= v
+    }
+    return [...m.values()].map(r => ({ ...r, sales_cents: r.sales_cents + 0, realised_profit_cents: r.realised_profit_cents + 0 })).sort((a, b) => a.month < b.month ? -1 : 1)
+  }
+  /** Collection value at the end of each given day, from the values recorded up to that day. */
+  valueOn(day: string) {
+    let value = 0, cost = 0, gain = 0
+    for (const i of this.table('inventory_items').values()) {
+      if (i.status === 'voided' || i.acquired_on > day) continue
+      const e = this.get('item_exits', i.id); if (e && this.get('transactions', this.get('transaction_lines', e.transaction_line_id)!.transaction_id)!.occurred_on <= day) continue
+      const v = this.value(i.id, day)?.eur_cents; value += v ?? 0; cost += i.total_cost_cents; if (v != null && i.cost_is_known) gain += v - i.total_cost_cents
+    }
+    return { day, value, cost, gain }
+  }
+}
