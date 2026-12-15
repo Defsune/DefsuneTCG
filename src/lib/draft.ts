@@ -10,8 +10,8 @@ export function cell<T>(start: () => T, name?: string, worth: (v: T) => boolean 
   onSpace(() => { v = undefined; ls.forEach(f => f()) })
   return { get, set, reset: () => set(start()), use: () => { const [, r] = useState(0); useEffect(() => { const f = () => r(n => n + 1); ls.add(f); return () => { ls.delete(f) } }, []); return [get(), set] as const } } }
 export type Cell<T> = ReturnType<typeof cell<T>>
-export type Draft = { id: string; ids: string[]; price: Record<string, string>; discount: Either; charged: string; shipping: string; fee: Either; expenses: { id: string; category: string; text: string }[]; date: string; channel: string; place: string; buyer: string; ref: string; notes: string }
-const blank = (): Draft => ({ id: newId(), ids: [], price: {}, discount: { mode: '€', text: '' }, charged: '', shipping: '', fee: { mode: '%', text: '' }, expenses: [], date: today(), channel: '', place: '', buyer: '', ref: '', notes: '' })
+export type Draft = { id: string; ids: string[]; price: Record<string, string>; off: Record<string, Either>; discount: Either; charged: string; shipping: string; fee: Either; expenses: { id: string; category: string; text: string }[]; date: string; channel: string; place: string; buyer: string; ref: string; notes: string }
+const blank = (): Draft => ({ id: newId(), ids: [], price: {}, off: {}, discount: { mode: '€', text: '' }, charged: '', shipping: '', fee: { mode: '%', text: '' }, expenses: [], date: today(), channel: '', place: '', buyer: '', ref: '', notes: '' })
 export const saleDraft = cell(blank, 'sale', d => d.ids.length > 0), quickDraft = cell(blank, 'quick', d => d.ids.length > 0), blankSale = blank
 export const selection = cell<string[]>(() => [])
 export const calc = cell(() => ({ ids: [] as string[], percent: 100, discount: { mode: '€', text: '' } as Either }))

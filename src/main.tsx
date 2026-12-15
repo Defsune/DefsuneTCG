@@ -14,6 +14,7 @@ import { NewSale, QuickSell, Sell } from './screens/sell'
 import { Calculator } from './screens/calculator'
 import { History, NewExpense, TxPage } from './screens/history'
 import { Backup, Design, More, Settings, SyncCentre, SyncPill } from './screens/system'
+import { SalesHistory } from './screens/sales'
 import { Purchases } from './screens/purchases'
 import { NewOpening, NewPurchase, NewTrade } from './screens/acquire'
 import { Backups, Banner, NoSync, PhoneSettings, Pill, Welcome } from './screens/phone'
@@ -32,7 +33,7 @@ function Screen({ route, email, signedOut }: { route: string; email: string; sig
   switch (route) {
     case 'home': return <Home />; case 'analytics': return <Analytics />; case 'reports': return <Reports />
     case 'inventory': return <Inventory key="cards" />; case 'sealed': return <Inventory key="sealed" sealed />; case 'scan': return <Scan />
-    case 'sell': return <Sell />; case 'sell-new': return <NewSale />; case 'sell-quick': return <QuickSell />; case 'sell-select': return <Inventory key="choose" choose />; case 'sell-calculator': return <Calculator sale />; case 'sell-history': return <History key="s" only="sale" />
+    case 'sell': return <Sell />; case 'sell-new': return <NewSale />; case 'sell-quick': return <QuickSell />; case 'sell-select': return <Inventory key="choose" choose />; case 'sell-calculator': return <Calculator sale />; case 'sell-history': return <SalesHistory />
     case 'purchases': return <Purchases />; case 'trades': return <History key="t" only="trade" />; case 'history': return <History key="h" />; case 'expense-new': return <NewExpense />; case 'calculator': return <Calculator />
     case 'add-card': return <AddCard />; case 'purchase-new': return <NewPurchase own={false} />; case 'purchase-own': return <NewPurchase own />; case 'trade-new': return <NewTrade />; case 'open-new': return <NewOpening />
     case 'settings': return PREVIEW ? <PhoneSettings /> : <Settings email={email} signedOut={signedOut} />; case 'sync': return PREVIEW ? <NoSync /> : <SyncCentre />; case 'backups': return PREVIEW ? <Backups /> : <Backup />; case 'design': return <Design />; case 'more': return <More />
