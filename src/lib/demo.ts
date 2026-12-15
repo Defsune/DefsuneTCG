@@ -46,7 +46,7 @@ export function demoBook(base: string): Book {
     worth[key] = Math.round(c[5] * (rest.grade === 10 ? 2.35 : 1) * ({ EX: .78, GD: .85 } as any)[rest.condition_code] || c[5] * (rest.grade === 10 ? 2.35 : 1)); if (language_code !== 'en') worth[key] = Math.round(worth[key] * .85)
     return { item_id: uid(key), line_id: uid('in' + key + n), item_kind: 'card', card_version_id: v, condition_code: 'NM', location_id: uid('binder'), amount_minor: cents, ...rest }
   }
-  BUY.forEach(([ago, shop, list, ship, fees, notes], i) => do_(ago, 'transaction.record', { id: uid('buy' + i), kind: 'purchase', occurred_on: day(base, ago), channel_id: uid('shop' + shop), counterparty: 'Test seller ' + (i + 1), order_reference: 'TEST-B' + (101 + i), notes, items_in: list.map(x => item(x, ago, '')),
+  BUY.forEach(([ago, shop, list, ship, fees, notes], i) => do_(ago, 'transaction.record', { id: uid('buy' + i), kind: 'purchase', occurred_on: day(base, ago), channel_id: uid('shop' + shop), counterparty: 'Test seller ' + (i + 1), order_reference: 'TEST-B' + (101 + i), notes, payment_method: ['card', 'paypal', 'bizum', 'cash'][i % 4], items_in: list.map(x => item(x, ago, '')),
     shipping: ship ? [{ id: uid('bship' + i), paid_by: 'me', amount_minor: ship }] : [], expenses: fees ? [{ id: uid('bexp' + i), category_code: 'event', description: 'Entry ticket', amount_minor: fees }] : [] }))
   // the same card always follows the same invented curve
   const curve = (key: string, ago: number) => { const s = parseInt(hex(key.replace(/-.*/, '')).slice(0, 4), 16) / 65535, t = 1 - ago / 365; return .72 + .28 * t + .06 * Math.sin(t * 7 + s * 6) * (1 - t) + (s - .5) * .12 * (1 - t) }

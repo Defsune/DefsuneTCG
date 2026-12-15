@@ -2,14 +2,17 @@
 import JSZip from 'jszip'
 import { Book } from './book'
 import * as device from './device'
+import { PAYMENT, purchases } from './purchases'
 import { allChanges, currentSpace, reloadSpace, replay } from './store'
 
-type File1 = { app: 'DEFSUNETCG'; format: 2; created_at: string; area: device.Space; change_count: number; changes_sha256: string; figures: Record<string, unknown>; photos: { id: string; item_id: string; sha256: string; width: number; height: number; file: string }[]; changes: device.Change[]; pictures?: { key: string; sha256: string; type: string; width: number; height: number; file: string }[]; links?: device.Link[] }
+type File1 = { app: 'DEFSUNETCG'; format: 2; created_at: string; area: device.Space; change_count: number; changes_sha256: string; figures: Record<string, unknown>; photos: { id: string; item_id: string; sha256: string; width: number; height: number; file: string; type?: string; name?: string }[]; changes: device.Change[]; pictures?: { key: string; sha256: string; type: string; width: number; height: number; file: string }[]; links?: device.Link[] }
 export type Opened = { data: File1; book: Book; photos: device.Photo[]; pictures: device.Picture[]; missing: number }
 const stamp = () => { const d = new Date(), p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}` }
+/** Every file that belongs to a record: card photos and receipts. */
+const files = (b: Book) => [...b.all('photos'), ...b.all('receipts')].filter(p => !p.deleted_at)
 async function describe(list: device.Change[], pics: device.Photo[]): Promise<File1> {
-  const b = replay(list, new Book()), used = new Set(b.all('photos').filter(p => !p.deleted_at).map(p => p.id))
-  return { app: 'DEFSUNETCG', format: 2, created_at: new Date().toISOString(), area: 'real', change_count: list.length, changes_sha256: await device.sha256(JSON.stringify(list)), figures: b.figures(), photos: pics.filter(p => used.has(p.id)).map(({ id, item_id, sha256, width, height }) => ({ id, item_id, sha256, width, height, file: `photos/${sha256}.jpg` })), changes: list }
+  const b = replay(list, new Book()), used = new Set(files(b).map(p => p.id))
+  return { app: 'DEFSUNETCG', format: 2, created_at: new Date().toISOString(), area: 'real', change_count: list.length, changes_sha256: await device.sha256(JSON.stringify(list)), figures: b.figures(), photos: pics.filter(p => used.has(p.id)).map(({ id, item_id, sha256, width, height, type, name }) => ({ id, item_id, sha256, width, height, file: `photos/${sha256}.${type === 'application/pdf' ? 'pdf' : 'jpg'}`, ...(type ? { type, name } : {}) })), changes: list }
 }
 const cell = (v: unknown) => { let s = v == null ? '' : String(v); if (typeof v === 'string' && /^[=+\-@\t]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
 const csv = (head: string[], rows: unknown[][]) => '﻿' + [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n'), money = (c: number | null | undefined) => c == null ? '' : (c / 100).toFixed(2)
@@ -17,6 +20,7 @@ function sheets(b: Book) {
   const name = (id: string) => { const copy = b.get('card_copies', id), v = copy && b.get('card_versions', copy.card_version_id), c = v ? b.get('cards', v.card_id) : b.get('sealed_products', b.get('sealed_units', id)?.sealed_product_id), s = b.get('card_sets', c?.set_id); return [c?.name, s?.name, c?.collector_number, (v ?? c)?.language_code, copy?.grading_company_code ? `${copy.grading_company_code} ${copy.grade}` : copy?.condition_code] }
   return { inventory: csv(['Name', 'Expansion', 'Number', 'Language', 'Condition', 'Status', 'Acquired', 'Total cost EUR', 'Last value EUR', 'Notes'], b.all('inventory_items').map(i => [...name(i.id), i.status, i.acquired_on, i.cost_is_known ? money(i.total_cost_cents) : 'unknown', money(b.value(i.id)?.eur_cents), i.notes])),
     transactions: csv(['Date', 'Type', 'Direction', 'Item', 'Expansion', 'Number', 'Amount EUR', 'Item cost EUR', 'Person', 'Notes'], b.all('transaction_lines').map(l => { const t = b.get('transactions', l.transaction_id)!, n = name(l.item_id); return [t.occurred_on, t.kind, l.direction, n[0], n[1], n[2], money(l.amount_cents), money(l.item_cost_cents), t.counterparty, t.notes] })),
+    purchases: csv(['Number', 'Date', 'Seller', 'Source', 'Payment', 'Items', 'Subtotal EUR', 'Discount EUR', 'Shipping EUR', 'Expenses EUR', 'Corrections EUR', 'Total EUR', 'Reversed'], purchases(b).map(p => [p.no, p.date, p.person, p.source, PAYMENT[p.payment], p.count, money(p.subtotal), money(p.discount), money(p.shipping), money(p.expenses), money(p.corrected), money(p.total), p.reversed ? 'yes' : ''])),
     expenses: csv(['Date', 'Type', 'Description', 'Amount EUR'], b.all('additional_expenses').map(e => [e.incurred_on, e.category_code, e.description, money(e.amount_cents)])) }
 }
 const HOW = `DEFSUNETCG backup
@@ -24,7 +28,7 @@ const HOW = `DEFSUNETCG backup
 To restore: open DEFSUNETCG, go to More > Backups > Restore, and choose this ZIP file. Do not unzip or edit it first.
 
 backup.json    your complete records
-photos/        your own photos
+photos/        your own photos and purchase receipts
 card-images/   the official picture of each card
 spreadsheets/  readable copies for a spreadsheet app. They are not used when restoring.
 `
@@ -50,13 +54,13 @@ export async function readBackup(file: Blob): Promise<Opened> {
   let book: Book; try { book = replay(d.changes, new Book()) } catch { throw new Error('DAMAGED_BACKUP') }
   if (JSON.stringify(Object.entries(book.figures())) !== JSON.stringify(Object.entries(d.figures))) throw new Error('DAMAGED_BACKUP')
   const photos: device.Photo[] = []
-  for (const p of d.photos) { const f = z?.file(p.file); if (!f) throw new Error('DAMAGED_BACKUP'); const raw = await f.async('arraybuffer'); if (await device.sha256(raw) !== p.sha256) throw new Error('DAMAGED_BACKUP'); const blob = new Blob([raw], { type: 'image/jpeg' }); photos.push({ ...(await device.makePhoto(blob, p.item_id)), id: p.id, sha256: p.sha256, width: p.width, height: p.height, blob }) }
+  for (const p of d.photos) { const f = z?.file(p.file); if (!f) throw new Error('DAMAGED_BACKUP'); const raw = await f.async('arraybuffer'); if (await device.sha256(raw) !== p.sha256) throw new Error('DAMAGED_BACKUP'); const pdf = p.type === 'application/pdf', blob = new Blob([raw], { type: p.type ?? 'image/jpeg' }), made = pdf ? await device.makeReceipt(blob) : await device.makePhoto(blob, p.item_id); photos.push({ ...made, id: p.id, item_id: p.item_id, sha256: p.sha256, width: p.width, height: p.height, blob, ...(p.type ? { type: p.type, name: p.name } : {}) }) }
   const pictures: device.Picture[] = []; if (z) for (const p of d.pictures ?? []) { const f = z.file(p.file); if (!f) throw new Error('DAMAGED_BACKUP'); const raw = await f.async('arraybuffer'); if (await device.sha256(raw) !== p.sha256) throw new Error('DAMAGED_BACKUP'); const blob = new Blob([raw], { type: p.type }); pictures.push({ ...(await device.makePicture(p.key, blob)), sha256: p.sha256, blob }) }
-  return { data: d, book, photos, pictures, missing: book.all('photos').filter(p => !p.deleted_at).length - photos.length }
+  return { data: d, book, photos, pictures, missing: files(book).length - photos.length }
 }
 /** Replaces the collection on this phone. Until the next restore, the old one can be brought back. */
 export async function restore(o: Opened) {
-  const keep = await device.photos('real'), have = new Set(o.photos.map(p => p.id)), want = new Set(o.book.all('photos').filter(p => !p.deleted_at).map(p => p.id)), extra = keep.filter(p => want.has(p.id) && !have.has(p.id))   // a JSON backup reuses photos still on this phone
+  const keep = await device.photos('real'), have = new Set(o.photos.map(p => p.id)), want = new Set(files(o.book).map(p => p.id)), extra = keep.filter(p => want.has(p.id) && !have.has(p.id))   // a JSON backup reuses photos still on this phone
   await device.replace('real', o.data.changes, [...o.photos, ...extra], { undo_at: Date.now(), copy_run: crypto.randomUUID(), changes_at_backup: undefined, last_backup: undefined }, o.data.links ? { pictures: o.pictures, links: o.data.links } : undefined); await reloadSpace()
 }
 export async function undoRestore() { const [c, p] = [await device.changes('previous'), await device.photos('previous')], l = await device.links('previous'); await device.replace('real', c, p, { undo_at: undefined, copy_run: crypto.randomUUID() }, { pictures: [], links: l }); await reloadSpace() }
@@ -65,7 +69,7 @@ export async function undoRestore() { const [c, p] = [await device.changes('prev
 export async function checkImages() {
   const b = replay(allChanges(), new Book()), pics = new Map((await device.photos('real')).map(p => [p.id, p])), art = new Map((await device.pictures()).map(p => [p.key, p])), ties = new Map((await device.links('real')).map(l => [l.item_id, l.key]))
   const good = async (p?: { blob: Blob; sha256: string }) => { try { return !!p && await device.sha256(await p.blob.arrayBuffer()) === p.sha256 } catch { return false } }
-  let photos = 0, badPhotos = 0, cards = 0, withPicture = 0, bad = 0; const fine = new Map<string, boolean>(); for (const r of b.all('photos')) if (!r.deleted_at) { photos++; if (!await good(pics.get(r.id))) badPhotos++ }
+  let photos = 0, badPhotos = 0, cards = 0, withPicture = 0, bad = 0; const fine = new Map<string, boolean>(); for (const r of files(b)) { photos++; if (!await good(pics.get(r.id))) badPhotos++ }
   for (const i of b.all('inventory_items')) if (i.item_kind === 'card' && i.status !== 'voided') { cards++; const k = ties.get(i.id); if (!k) continue; if (!fine.has(k)) fine.set(k, await good(art.get(k))); fine.get(k) ? withPicture++ : bad++ }
   return { photos, badPhotos, cards, withPicture, bad }
 }

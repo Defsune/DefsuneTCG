@@ -3,7 +3,7 @@
 import type { Op } from './book'
 export type Space = 'real' | 'test'
 export type Change = Op & { operation_id: string; created_at: string; label: string }
-export type Photo = { id: string; item_id: string; sha256: string; width: number; height: number; blob: Blob; thumb: string; before?: number }
+export type Photo = { id: string; item_id: string; sha256: string; width: number; height: number; blob: Blob; thumb: string; before?: number; type?: string; name?: string }
 /** When the same picture is used for several cards it is stored once; the others point to it. */
 type Stored = Omit<Photo, 'blob'> & { area: Area; blob?: Blob; same?: string }
 type Area = Space | 'previous'
@@ -35,10 +35,10 @@ export const setMeta = (k: string, v: unknown) => tx('readwrite', async s => { v
 export const changes = async (a: Area): Promise<Change[]> => (await tx('readonly', s => req(s('changes').getAll(range(a))))).map((r: any) => r.op)
 export const photos = async (a: Area): Promise<Photo[]> => { const l = await tx('readonly', s => req(s('photos').getAll(range(a)))) as Stored[], by = new Map(l.map(p => [p.id, p])); return l.map(({ area, same, ...p }) => ({ ...p, blob: p.blob ?? by.get(same!)?.blob })).filter((p): p is Photo => !!p.blob) }
 /** Adds changes after the ones this page already knows. If another tab saved something first, nothing is written. */
-export const append = (a: Area, known: number, list: Change[], photo?: Photo, same?: string) => tx('readwrite', async s => {
+export const append = (a: Area, known: number, list: Change[], files: { photo: Photo; same?: string }[] = []) => tx('readwrite', async s => {
   const last = await req(s('changes').openKeyCursor(range(a), 'prev')), n = last ? (last.key as any[])[1] as number : 0
   if (n !== known) throw new Error('CHANGED_IN_ANOTHER_TAB')
-  list.forEach((op, i) => s('changes').add({ area: a, n: n + i + 1, op })); if (photo) { const { blob, before, ...rest } = photo; s('photos').put(same ? { area: a, ...rest, same } : { area: a, ...rest, blob }) }
+  list.forEach((op, i) => s('changes').add({ area: a, n: n + i + 1, op })); for (const { photo, same } of files) { const { blob, before, ...rest } = photo; s('photos').put(same ? { area: a, ...rest, same } : { area: a, ...rest, blob }) }
 })
 /** Replaces an area in one step. What was there moves to "previous". */
 export const replace = (a: Area, list: Change[], pics: Photo[], meta: Record<string, unknown> = {}, art?: { pictures: Picture[]; links: Link[] }) => tx('readwrite', async s => {
@@ -59,6 +59,12 @@ export async function makePhoto(file: Blob, item_id: string): Promise<Photo> {
   let img: ImageBitmap; try { img = await createImageBitmap(file) } catch { throw new Error('PHOTO_NOT_READ') }
   const big = await scaled(img, 1600), small = await scaled(img, 260); let blob = await jpeg(big, .84); if (blob.size > 600_000) blob = await jpeg(big, .72); img.close()
   return { id: crypto.randomUUID(), item_id, sha256: await sha256(await blob.arrayBuffer()), width: big.width, height: big.height, blob, thumb: small.toDataURL('image/jpeg', .72), before: file.size }
+}
+/** A receipt: a picture is made smaller like any photo, a PDF is kept exactly as it is. */
+export async function makeReceipt(file: Blob, name = ''): Promise<Photo> {
+  if (file.type !== 'application/pdf') return { ...await makePhoto(file, ''), type: 'image/jpeg', name }
+  if (file.size > 10e6) throw new Error('PDF_TOO_LARGE'); const raw = await file.arrayBuffer(); if (new TextDecoder('latin1').decode(raw.slice(0, 5)) !== '%PDF-') throw new Error('PHOTO_NOT_READ')
+  return { id: crypto.randomUUID(), item_id: '', sha256: await sha256(raw), width: 0, height: 0, blob: new Blob([raw], { type: 'application/pdf' }), thumb: '', type: 'application/pdf', name }
 }
 /** Two views for reading a card: the whole photo, and its lower part larger, where the small number is printed. */
 export async function readingViews(file: Blob): Promise<Blob[]> { const img = await createImageBitmap(file), whole = await scaled(img, 1500), h = Math.round(img.height * .34), low = await createImageBitmap(img, 0, img.height - h, img.width, h), strip = await scaled(low, 1500); img.close(); low.close(); return [await jpeg(whole, .88), await jpeg(strip, .9)] }

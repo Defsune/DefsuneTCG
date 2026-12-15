@@ -107,19 +107,20 @@ export class Book {
     const amt = ins.map(x => c(x.amount_minor ?? 0)); let gain = 0
     if (ins.length) {
       let costs = amt, extras = amt.map(() => 0)
-      if (k === 'purchase' || k === 'initial_stock') extras = share(extra, amt)
+      if (k === 'purchase' && ins.some(x => x.extra_minor != null)) { extras = ins.map(x => c(x.extra_minor ?? 0)); if (extras.some(v => v < 0) || sum(extras) !== extra) stop('SHARES_DO_NOT_MATCH') }   // shared by hand or equally
+      else if (k === 'purchase' || k === 'initial_stock') extras = share(extra, amt)
       else { let pool = totalOut + paid + extra - received; if (pool < 0) { gain = -pool; pool = 0 } costs = share(pool, amt) }
       ins.forEach((x, i) => {
-        n++; const total = costs[i] + extras[i]
+        n++; const total = costs[i] + extras[i]; if (x.list_price_minor != null && x.list_price_minor - (x.discount_minor ?? 0) !== (x.amount_minor ?? 0)) stop('DISCOUNT_MISMATCH')
         this.add('inventory_items', { id: x.item_id, item_kind: x.item_kind, status: 'in_stock', location_id: x.location_id ?? null, acquired_on: d, acquisition_transaction_id: t, acquisition_channel_id: p.channel_id ?? null, acquisition_price_cents: costs[i], acquisition_extra_cents: extras[i], later_cost_cents: 0, total_cost_cents: total, cost_is_known: x.cost_is_known ?? true, for_sale: false, asking_price_cents: null, notes: x.notes ?? null, version: 1 })
         if (x.item_kind === 'card') this.add('card_copies', { item_id: x.item_id, card_version_id: x.card_version_id, condition_code: x.condition_code ?? null, grading_company_code: x.grading_company_code ?? null, grade: x.grade ?? null, grade_label: x.grade_label ?? null, certificate_number: x.certificate_number ?? null, version: 1 })
         else this.add('sealed_units', { item_id: x.item_id, sealed_product_id: x.sealed_product_id, seal_condition: x.seal_condition ?? 'sealed', version: 1 })
-        this.add('transaction_lines', { id: x.line_id, transaction_id: t, line_number: n, direction: 'in', item_id: x.item_id, original_amount_minor: x.amount_minor ?? 0, amount_cents: amt[i], allocated_costs_cents: extras[i], item_cost_cents: total, list_price_cents: null, discount_cents: 0, market_value_cents: x.market_value_cents ?? null })
+        this.add('transaction_lines', { id: x.line_id, transaction_id: t, line_number: n, direction: 'in', item_id: x.item_id, original_amount_minor: x.amount_minor ?? 0, amount_cents: amt[i], allocated_costs_cents: extras[i], item_cost_cents: total, list_price_cents: toCents(x.list_price_minor, cur, rate), discount_cents: c(x.discount_minor ?? 0), market_value_cents: x.market_value_cents ?? null })
         this.post(t, null, x.item_id, k, 'inventory', total, d)
       })
     } else if (k === 'opening') this.post(t, null, outs[0].item_id, k, 'write_off', totalOut, d)
     const items = sum(amt), sold = sum(out)
-    if (k === 'purchase') { this.add('purchases', { transaction_id: t, order_reference: p.order_reference ?? null, items_cents: items, shipping_cents: shipMe, fees_cents: fees + other, other_expenses_cents: other }); this.post(t, null, null, k, 'cash', -(items + extra), d) }
+    if (k === 'purchase') { this.add('purchases', { transaction_id: t, order_reference: p.order_reference ?? null, items_cents: items, shipping_cents: shipMe, fees_cents: fees + other, other_expenses_cents: other, ...(p.payment_method ? { payment_method: p.payment_method } : {}), ...(p.purchase_type ? { purchase_type: p.purchase_type } : {}), ...(p.cost_split ? { cost_split: p.cost_split } : {}), ...(ins.some(x => x.discount_minor) ? { discount_cents: sum(ins.map(x => c(x.discount_minor ?? 0))) } : {}) }); this.post(t, null, null, k, 'cash', -(items + extra), d) }
     else if (k === 'initial_stock') this.post(t, null, null, k, 'initial_stock', -items, d)
     else if (sale) { this.add('sales', { transaction_id: t, order_reference: p.order_reference ?? null, items_cents: sold, shipping_charged_cents: shipBuyer, shipping_paid_cents: shipMe, fees_cents: fees + other, other_expenses_cents: other, net_revenue_cents: sold + shipBuyer - extra }); this.post(t, null, null, k, 'cash', sold + shipBuyer - extra, d) }
     else if (k === 'trade') {
@@ -188,7 +189,7 @@ export class Book {
     this.add('card_lots', { id: p.id, name: p.name, percent: p.percent, discount_cents: p.discount_cents ?? 0, notes: p.notes ?? null, priced_at: p.priced_at, version: 1, deleted_at: null })
     for (const x of p.items) { if (!this.get('inventory_items', x.item_id)) stop('ITEM_NOT_FOUND'); this.add('card_lot_items', { id: x.id, lot_id: p.id, item_id: x.item_id, market_value_cents: x.market_value_cents ?? null }) }
   }
-  private create(p: any) { const v = { ...p.values }; if (v.item_id && !this.get('inventory_items', v.item_id)) stop('ITEM_NOT_FOUND'); if (['item_valuations', 'price_points'].includes(p.table)) v.eur_cents = toCents(v.amount_minor, v.currency_code, v.eur_per_unit); this.add(p.table, v) }
+  private create(p: any) { const v = { ...p.values }; if (v.item_id && !this.get('inventory_items', v.item_id)) stop('ITEM_NOT_FOUND'); if (p.table === 'receipts' && !this.get('transactions', v.transaction_id)) stop('TRANSACTION_NOT_FOUND'); if (['item_valuations', 'price_points'].includes(p.table)) v.eur_cents = toCents(v.amount_minor, v.currency_code, v.eur_per_unit); this.add(p.table, v) }
   private edit(p: any) {
     const r = this.get(p.table, p.key) ?? stop('RECORD_NOT_FOUND'), ok: Row = {}
     for (const [k, v] of Object.entries(p.changes)) if (r[k] !== v && (r[k] ?? null) === (p.base?.[k] ?? null)) ok[k] = v
