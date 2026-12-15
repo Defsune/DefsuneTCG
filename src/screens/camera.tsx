@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { makePhoto, type Photo } from '../lib/device'
 import { imageUrl, listed, useCards } from '../lib/cards'
-import { CAN_DOWNLOAD, usePicture } from '../lib/pictures'
+import { CAN_DOWNLOAD, repair, usePicture } from '../lib/pictures'
 import { useBook } from '../lib/store'
 import { Icon, Note } from '../ui'
 import { anyItem, type Item } from './parts'
@@ -50,7 +50,7 @@ export function PhotoButtons({ take, busy }: { take: (p: Photo) => void; busy?: 
 }
 const NO: Record<string, string> = { coming: 'Saving the official image on your phone…', offline: 'The official image will be saved when you are online.', later: 'The official image is not saved yet. The app tries again by itself.', none: 'No official image exists for this card. Add your own photo below.', blocked: 'No photo yet' }
 /** The saved official picture of this exact card at full size, or its number when there is none. */
-export function Reference({ i, fallback }: { i: Item; fallback: ReactNode }) { const { p, state } = usePicture(i, true); return p ? <><Zoom src={p.url} alt={`Official image of ${i.name}`} /><p className="small slate center">{p.english ? 'Official image, English print' : 'Official image'}. Saved on this phone.</p></> : <>{fallback}{i.kind === 'card' && <p className="small slate center">{NO[state]}</p>}</> }
+export function Reference({ i, fallback }: { i: Item; fallback: ReactNode }) { const { p, state } = usePicture(i, true); return p ? <><Zoom src={p.url} alt={`Official image of ${i.name}`} failed={() => void repair(p.key)} /><p className="small slate center">{p.english ? 'Official image, English print' : 'Official image'}. Saved on this phone.</p></> : <>{fallback}{i.kind === 'card' && <p className="small slate center">{NO[state]}</p>}</> }
 /** A picture that opens over the whole screen. */
 export function Zoom({ src, alt, failed }: { src: string; alt: string; failed?: () => void }) { const box = useRef<HTMLDialogElement>(null), [open, setOpen] = useState(false); useEffect(() => { if (open) box.current!.showModal() }, [open]); return <><button type="button" className="zoom" aria-label={`Enlarge: ${alt}`} onClick={() => setOpen(true)}><img src={src} alt={alt} onError={failed} /></button>{open && <dialog ref={box} className="full" aria-label={alt} onClick={() => setOpen(false)} onCancel={e => { e.preventDefault(); setOpen(false) }}><img src={src} alt={alt} /><button type="button" className="btn">Close</button></dialog>}</> }
 export function ReferenceLink({ id }: { id: string }) { useCards(); const { book } = useBook(), i = anyItem(book, id), u = i?.kind === 'card' ? imageUrl(listed(i), ({ Spanish: 'es', French: 'fr', German: 'de', Italian: 'it', Portuguese: 'pt' } as Record<string, string>)[i.language]) : ''; return u && !CAN_DOWNLOAD ? <p className="small muted">No photo to hand? <a href={u} target="_blank" rel="noreferrer">Open the official picture</a>, hold it to download it, then choose Reference and Upload image. Some cards have none.</p> : null }

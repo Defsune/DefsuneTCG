@@ -64,7 +64,8 @@ export async function makePhoto(file: Blob, item_id: string): Promise<Photo> {
 export async function readingViews(file: Blob): Promise<Blob[]> { const img = await createImageBitmap(file), whole = await scaled(img, 1500), h = Math.round(img.height * .34), low = await createImageBitmap(img, 0, img.height - h, img.width, h), strip = await scaled(low, 1500); img.close(); low.close(); return [await jpeg(whole, .88), await jpeg(strip, .9)] }
 
 /** Checks that a download really is a picture, keeps it compact, and makes its small version. */
-export async function makePicture(key: string, file: Blob): Promise<Picture> {
+export async function makePicture(key: string, download: Blob): Promise<Picture> {
+  const file = new Blob([await download.arrayBuffer()], { type: download.type })   // a real copy: some browsers keep only a reference to the download, which is gone after closing
   let img: ImageBitmap; try { img = await createImageBitmap(file) } catch { throw new Error('PHOTO_NOT_READ') }
   const out = async (c: HTMLCanvasElement, q: number) => new Promise<Blob>((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('PHOTO_NOT_READ')), 'image/webp', q))
   let blob = file.type ? file : new Blob([file], { type: 'image/webp' }); if (blob.size > 160_000) { const less = await out(await scaled(img, 825), .84); if (less.size < blob.size) blob = less }
@@ -76,6 +77,7 @@ export const savePicture = (p: Picture) => tx('readwrite', async s => { const al
 export const links = async (a: Area): Promise<Link[]> => (await tx('readonly', s => req(s('links').getAll(range(a))))).map(({ area, ...l }: any) => l)
 export const saveLinks = (a: Area, l: Link[]) => tx('readwrite', async s => { l.forEach(x => s('links').put({ area: a, ...x })) })
 export const dropLink = (a: Area, item_id: string) => tx('readwrite', async s => { s('links').delete([a, item_id]) })
+export const dropPicture = (key: string) => tx('readwrite', async s => { const all = await req(s('pictures').getAll()) as Kept[]; for (const p of all) if (p.key === key || p.same === key) s('pictures').delete(p.key) })
 /** Removes pictures that no card uses any more, for example after choosing a card and not saving it. */
 export const prunePictures = () => tx('readwrite', async s => { const all = await req(s('pictures').getAll()) as Kept[], used = new Set((await req(s('links').getAll())).map((l: any) => l.key)), keep = all.filter(p => used.has(p.key) || Date.now() - p.at < 864e5), held = new Set(keep.flatMap(p => [p.key, p.same ?? ''])); for (const p of all) if (!held.has(p.key)) s('pictures').delete(p.key) })
 /** Frees the space of photos you removed. One that another card still shares is kept. */

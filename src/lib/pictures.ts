@@ -14,6 +14,17 @@ export let full = false
 const add = (p: device.Picture) => { have.get(p.key) ?? have.set(p.key, { key: p.key, url: URL.createObjectURL(p.blob), small: URL.createObjectURL(p.thumb), size: p.blob.size + p.thumb.size }) }
 /** Called whenever a collection is opened. */
 export async function readPictures(s: device.Space) { space = s; const [p, l] = [await device.pictures(), await device.links(s)], now = new Set(p.map(x => x.key)); for (const [k, v] of have) if (!now.has(k)) { URL.revokeObjectURL(v.url); URL.revokeObjectURL(v.small); have.delete(k) } p.forEach(add); links = new Map(l.map(x => [x.item_id, x])); tell() }
+const tries = new Map<string, number>(), asData = (b: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.onerror = () => no(r.error); r.readAsDataURL(b) })
+/** A saved picture did not open. Its file is read again and checked; only one that is really broken is dropped and downloaded again. */
+export async function repair(key: string) {
+  const n = (tries.get(key) ?? 0) + 1; tries.set(key, n); if (n > 2) return
+  try {
+    const p = (await device.pictures()).find(x => x.key === key); if (!p) throw new Error('GONE')
+    const big = await p.blob.arrayBuffer(), small = await p.thumb.arrayBuffer(); if (await device.sha256(big) !== p.sha256) throw new Error('BROKEN')
+    const a = new Blob([big], { type: p.type }), b = new Blob([small], { type: p.thumb.type }), direct = n > 1; have.set(key, { key, size: a.size + b.size, url: direct ? await asData(a) : URL.createObjectURL(a), small: direct ? await asData(b) : URL.createObjectURL(b) })
+  } catch { await device.dropPicture(key).catch(() => {}); have.delete(key); dispatchEvent(new Event('pictures-missing')) }
+  tell()
+}
 const who = (i: Card) => [i.name, i.set, i.number, i.language].join('|')
 /** Which pictures are right for a card: its own language first, then the English print of the same card. */
 export function candidates(i: Card): string[] {

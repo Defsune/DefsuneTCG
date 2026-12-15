@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { HELD, type Book, type Row } from '../lib/book'
 import { CONDITION, EDITION, FINISH, KIND, LANGUAGE, SEALED, STATUS, pretty } from '../lib/labels'
 import { thumb, useBook } from '../lib/store'
-import { preview, usePicture, usePictures } from '../lib/pictures'
+import { preview, repair, usePicture, usePictures } from '../lib/pictures'
 import type { Found } from '../lib/cards'
 import { GO, Icon, day, eur, perc, to, tone } from '../ui'
 
@@ -21,7 +21,7 @@ export const matches = (i: Item, q: string) => q.toLowerCase().split(/\s+/).ever
 export const sub = (i: Item) => [i.set, i.number, i.language !== 'English' && i.language].filter(Boolean).join(' · ')
 
 /** Your own photo first, then the saved official picture of that exact card, then its number. */
-export function Art({ i, big }: { i: Item; big?: boolean }) { const { p } = usePicture(i), src = thumb(i.id) ?? (big ? p?.url : p?.small); return <span className={`cardart ${i.kind} ${big ? 'big' : ''}${src ? ' has' : ''}`} data-finish={i.graded ? 'graded' : i.finish === 'Textured' ? 'textured' : ''} aria-hidden="true">{src ? <img src={src} alt="" loading="lazy" decoding="async" /> : i.kind === 'sealed' ? <Icon d="M4 8l8-4 8 4v9l-8 4-8-4zM4 8l8 4 8-4M12 12v9" size={big ? 72 : 22} /> : <><b>{i.number.split('/')[0] || '?'}</b><small>{i.code}</small></>}</span> }
+export function Art({ i, big }: { i: Item; big?: boolean }) { const { p } = usePicture(i), src = thumb(i.id) ?? (big ? p?.url : p?.small); return <span className={`cardart ${i.kind} ${big ? 'big' : ''}${src ? ' has' : ''}`} data-finish={i.graded ? 'graded' : i.finish === 'Textured' ? 'textured' : ''} aria-hidden="true">{src ? <img src={src} alt="" decoding="async" onError={thumb(i.id) || !p ? undefined : () => void repair(p.key)} /> : i.kind === 'sealed' ? <Icon d="M4 8l8-4 8 4v9l-8 4-8-4zM4 8l8 4 8-4M12 12v9" size={big ? 72 : 22} /> : <><b>{i.number.split('/')[0] || '?'}</b><small>{i.code}</small></>}</span> }
 /** A card in the list: its picture, or its number where none exists. */
 export function FoundArt({ c, large }: { c: Found; large?: boolean }) { usePictures(); const [bad, setBad] = useState(''), src = preview(c); return src && bad !== src ? <span className={'foundart' + (large ? ' large' : '')} aria-hidden="true"><img src={src} alt="" loading="lazy" decoding="async" onError={() => setBad(src)} /></span> : <span className="numtag">{c.number.split('/')[0]}<small>{c.code}</small></span> }
 export const State = ({ i }: { i: Item }) => i.archived ? <span className="pill t-mist">Archived</span> : i.status === 'in_stock' ? null : <span className={'pill ' + ({ reserved: 't-warning', sold: 't-gain', traded: 't-violet' } as any)[i.status]}>{STATUS[i.status]}</span>
