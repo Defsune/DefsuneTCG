@@ -87,8 +87,12 @@ export function matchCard(a: Asked, full = false): Answer {
 }
 /** Every printing of one number. */
 export function printsOf(g: Game, number: string, l: 'en' | 'ja' = 'en', code = ''): Found[] { if (g === 'one_piece') return byNumber.get([g, l, base(number.toUpperCase().trim()).replace(/_[PR]\d+$/, '')].join('|')) ?? []; const n = rift(number).replace(/[a-z*]$/, ''); return ['', 'a', '*'].flatMap(s => byNumber.get([g, l, n + s].join('|')) ?? []).filter(c => !code || c.code === code) }
+const digits = (t: string) => plain(t.split('/')[0]).replace(/[\s#]/g, '').replace(/^([a-z]*)0+(?=\d)/, '$1')
+/** The whole Pokémon list by number and with its names prepared once, so long imports do not read it again for every row. */
+let keyed: { of: unknown; all: { c: Found; k: string }[]; at: Map<string, { c: Found; k: string }[]> } | undefined
+function pokemonList() { const l = cardsNow(); if (keyed?.of !== l) { const all = l.map(c => ({ c, k: nameKey(c.name) })), at = new Map<string, typeof all>(); for (const x of all) { const n = digits(x.c.number), y = at.get(n); y ? y.push(x) : at.set(n, [x]) } keyed = { of: l, all, at } } return keyed }
 function pokemon(a: Asked): Answer {
   const { card } = findListed({ name: a.name, number: a.number, set: a.set, language: a.language ?? '' }); if (card) return { sure: card, options: [card] }; const tail = !a.number && /^(.*\D)\s+#?(\d{1,3})$/.exec(a.name.trim()); if (tail) return { options: pokemon({ ...a, name: tail[1], number: tail[2] }).options }; const n = nameKey(a.name.replace(/\bpok[eé]mon\b/ig, '')); if (n.length < 3) return { options: [] }
-  const num = (t: string) => plain(t.split('/')[0]).replace(/[\s#]/g, '').replace(/^([a-z]*)0+(?=\d)/, '$1'), k = num(a.number), ja = a.language === 'ja', hits = (f: (x: string) => boolean) => cardsNow().filter(c => (!a.language || (c.language === 'ja') === ja) && (!k || num(c.number) === k) && f(nameKey(c.name))), same = hits(x => x === n); if (!k && same.length > 60) return { options: [] }
+  const k = digits(a.number), ja = a.language === 'ja', hits = (f: (x: string) => boolean) => (k ? pokemonList().at.get(k) ?? [] : pokemonList().all).filter(x => (!a.language || (x.c.language === 'ja') === ja) && f(x.k)).map(x => x.c), same = hits(x => x === n); if (!k && same.length > 60) return { options: [] }
   const near = same.length ? same : k ? hits(x => x.length > 2 && (x.includes(n) || n.includes(x))) : [], total = a.number.split('/')[1]; return { options: near.sort((x, y) => Number(y.number.split('/')[1] === total) - Number(x.number.split('/')[1] === total) || y.year.localeCompare(x.year)).slice(0, 24) }
 }

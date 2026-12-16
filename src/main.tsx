@@ -14,6 +14,7 @@ import { NewSale, QuickSell, Sell } from './screens/sell'
 import { Calculator } from './screens/calculator'
 import { History, NewExpense, TxPage } from './screens/history'
 import { Backup, Design, More, Settings, SyncCentre, SyncPill } from './screens/system'
+import { BulkCreator, BulkEdit, BulkSelect, LotBuilder, LotSelect } from './screens/bulk'
 import { ListingPage, Listings, Marketplaces, NewListing } from './screens/listings'
 import { CorrectCosts, GradedCards, GradedEdit, GradedNew, ReturnPage, SubmissionForm, SubmissionPage, Submissions } from './screens/grading'
 import { Import, ImportHistory, ImportResult } from './screens/import'
@@ -48,7 +49,7 @@ function Screen({ route, email, signedOut }: { route: string; email: string; sig
     case 'sell': return <Sell />; case 'sell-new': return <NewSale />; case 'sell-quick': return <QuickSell />; case 'sell-select': return <Inventory key="choose" choose />; case 'sell-calculator': return <Calculator sale />; case 'sell-history': return <SalesHistory />
     case 'graded': return <GradedCards />; case 'graded-new': return <GradedNew />; case 'grading': return <Submissions />
     case 'import': return <Import />; case 'import-quick': return <Import quick />; case 'import-history': return <ImportHistory />
-    case 'listings': return <Listings />; case 'listing-new': return <NewListing />; case 'listing-markets': return <Marketplaces />
+    case 'bulk': return <BulkCreator />; case 'bulk-select': return <BulkSelect />; case 'lot-select': return <LotSelect />; case 'lot-builder': return <LotBuilder />; case 'bulk-edit': return <BulkEdit />; case 'listings': return <Listings />; case 'listing-new': return <NewListing />; case 'listing-markets': return <Marketplaces />
     case 'purchases': return <Purchases />; case 'trades': return <History key="t" only="trade" />; case 'history': return <History key="h" />; case 'expense-new': return <NewExpense />; case 'calculator': return <Calculator />
     case 'add-card': return <AddCard />; case 'purchase-new': return <NewPurchase own={false} />; case 'purchase-own': return <NewPurchase own />; case 'trade-new': return <NewTrade />; case 'open-new': return <NewOpening />
     case 'settings': return PREVIEW ? <PhoneSettings /> : <Settings email={email} signedOut={signedOut} />; case 'sync': return PREVIEW ? <NoSync /> : <SyncCentre />; case 'backups': return PREVIEW ? <Backups /> : <Backup />; case 'design': return <Design />; case 'more': return <More />

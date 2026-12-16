@@ -11,6 +11,8 @@ export const PAGES: Page[] = [
   p('collections', 'Collections', 'M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v5H4zM14 15h6v5h-6z', 3, 'Track how complete each set is, and build your own lists.'),
   p('sell', 'Sell', 'M4 12V4h8l8 8-8 8zM8 8h.01'),
   p('listings', 'Listing Assistant', 'M4 5h16v14H4zM8 9h8M8 13h5M16 16l1.5 1.5L20 14.5'),
+  p('bulk', 'Bulk Listing Creator', 'M4 4h11v11H4zM8 18h12V8M7 9l2 2 3-4'),
+  p('lot-builder', 'Lot Builder', 'M4 13h7v7H4zM13 13h7v7h-7zM8 4h8v7H8z'),
   p('purchases', 'Purchases', 'M12 4v12M7 11l5 5 5-5M4 20h16'),
   p('import', 'Import', 'M12 3v11M8 10l4 4 4-4M5 14v6h14v-6M5 4h3M16 4h3'),
   p('trades', 'Trades', 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4'),
@@ -25,9 +27,9 @@ export const PAGES: Page[] = [
 const at = (...ids: string[]) => ids.map(i => PAGES.find(p => p.id === i)!)
 export const ICON = Object.fromEntries(PAGES.map(p => [p.id, p.icon]))
 /** Computer sidebar */
-export const GROUPS = [{ name: 'Overview', pages: at('home', 'analytics', 'reports') }, { name: 'Inventory', pages: at('inventory', 'sealed', 'graded', 'grading', 'import', 'collections') }, { name: 'Trading', pages: at('sell', 'listings', 'purchases', 'trades', 'history') }, { name: 'Prices', pages: at('research', 'prices', 'alerts') }, { name: 'Tools', pages: at('scan', 'calculator', 'backups', 'settings') }]
+export const GROUPS = [{ name: 'Overview', pages: at('home', 'analytics', 'reports') }, { name: 'Inventory', pages: at('inventory', 'sealed', 'graded', 'grading', 'import', 'collections') }, { name: 'Trading', pages: at('sell', 'listings', 'bulk', 'lot-builder', 'purchases', 'trades', 'history') }, { name: 'Prices', pages: at('research', 'prices', 'alerts') }, { name: 'Tools', pages: at('scan', 'calculator', 'backups', 'settings') }]
 /** Phone: everything that is not in the bottom bar */
-export const MORE = [{ name: 'Add many at once', pages: at('import') }, { name: 'Grading', pages: at('graded', 'grading') }, { name: 'Selling', pages: at('listings') }, { name: 'Activity', pages: at('history', 'purchases', 'trades') }, { name: 'Collection', pages: at('collections', 'sealed') }, { name: 'Prices', pages: at('research', 'prices', 'alerts') }, { name: 'Insight', pages: at('analytics', 'reports') }, { name: 'Tools', pages: at('calculator', 'backups', 'settings') }]
+export const MORE = [{ name: 'Add many at once', pages: at('import') }, { name: 'Grading', pages: at('graded', 'grading') }, { name: 'Selling', pages: at('listings', 'bulk', 'lot-builder') }, { name: 'Activity', pages: at('history', 'purchases', 'trades') }, { name: 'Collection', pages: at('collections', 'sealed') }, { name: 'Prices', pages: at('research', 'prices', 'alerts') }, { name: 'Insight', pages: at('analytics', 'reports') }, { name: 'Tools', pages: at('calculator', 'backups', 'settings') }]
 const ALIAS: Record<string, string> = { '': 'home', dashboard: 'home', scanner: 'scan', sales: 'sell-history', backup: 'backups' }
 export const clean = (r: string) => ALIAS[r] ?? r
 /** The menu entry a screen belongs to */
@@ -41,9 +43,11 @@ export function parent(route: string) {
   if (route.startsWith('grading-')) return 'grading'
   if (route.startsWith('graded-')) return 'graded'
   if (route.startsWith('listing-')) return 'listings'
+  if (route.startsWith('bulk-')) return 'bulk'
+  if (route === 'lot-select') return 'lot-builder'
   if (route.startsWith('research-')) return 'research'
   if (route.startsWith('trade-')) return 'trades'
   if (route === 'open-new') return 'sealed'
   return ['sync', 'design'].includes(route) ? 'settings' : route
 }
-export const TAB = (page: string) => page === 'home' ? 'home' : ['inventory', 'sealed', 'collections', 'graded', 'grading', 'import'].includes(page) ? 'inventory' : page === 'scan' ? 'scan' : ['sell', 'listings'].includes(page) ? 'sell' : 'more'
+export const TAB = (page: string) => page === 'home' ? 'home' : ['inventory', 'sealed', 'collections', 'graded', 'grading', 'import'].includes(page) ? 'inventory' : page === 'scan' ? 'scan' : ['sell', 'listings', 'bulk', 'lot-builder'].includes(page) ? 'sell' : 'more'
