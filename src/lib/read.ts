@@ -1,5 +1,6 @@
 // Opens the files people keep lists in and turns them into blocks: tables and lines of text. It all happens on the phone, and nothing is sent anywhere.
 import JSZip from 'jszip'
+import { cents } from './sale'
 /** A cell keeps what the file really said: text, a number, or a date. */
 export type Cell = string | number | { date: string }
 export type Block = { where: string; title?: string; grid?: Cell[][]; lines?: string[]; first?: number; own?: boolean }
@@ -49,18 +50,32 @@ export function separated(t: string, by: string): string[][] {
 export function separatorOf(t: string): string { const lines = t.split(/\r?\n/).filter(l => l.trim()).slice(0, 40); let best = '', score = 0; for (const s of ['\t', ';', '|', ',']) { const n = lines.map(l => separated(l, s)[0]?.length ?? 1), many = n.filter(x => x > 1).length, common = Math.max(0, ...[...new Set(n)].filter(x => x > 1).map(x => n.filter(y => y === x).length)); if (many >= Math.max(2, lines.length * .6) && common > score) { best = s; score = common } } return best }
 function decode(b: ArrayBuffer) { const u = new Uint8Array(b); if (u[0] === 0xff && u[1] === 0xfe) return new TextDecoder('utf-16le').decode(b); if (u[0] === 0xfe && u[1] === 0xff) return new TextDecoder('utf-16be').decode(b); try { return new TextDecoder('utf-8', { fatal: true }).decode(b).replace(/^﻿/, '') } catch { return new TextDecoder('windows-1252').decode(b) } }
 
+/** A packing slip of Beckett's Online Submission Center. It is a form, so only the order and its cards are read. Name, address and payment stay out. */
+function beckett(rows: string[][]): Opened | null {
+  const text = rows.map(r => r.join(' ')).join('\n'); if (!/beckett/i.test(text) || !/packing slip/i.test(text)) return null; const cells = rows.flat(), after = (label: RegExp) => cells.map(c => label.exec(c)).find(m => m)?.[1]?.trim() ?? '', amount = (t: string) => cents(/€\s*([\d.,]+)/.exec(t)?.[1] ?? ''), T = (v: number) => (v / 100).toFixed(2)
+  const items: { text: string; declared: string }[] = []; let cur: { text: string; declared: string } | null = null, next = 1
+  for (const r of rows) { const l = r.join(' ').trim(), m = /^(\d{1,3})\.\s+(.+)$/.exec(l), d = /declared value:\s*(.+)$/i.exec(l); if (m && +m[1] === next) { cur = { text: m[2], declared: '' }; items.push(cur); next++ } else if (cur && d) { const v = amount(d[1]); cur.declared = v == null ? d[1] : T(v); cur = null } else if (cur && l && !/beckett|^\d+ of \d+/i.test(l)) cur.text += ' ' + l }
+  if (!items.length) return null; const notes = ['This is a Beckett packing slip. Your name, address and payment details were not read into the records.'], paid = amount(after(/^paid total:\s*(.+)$/i)), back = amount(after(/^return method:\s*(.+)$/i)), count = +after(/^total items:\s*(\d+)/i), worth = amount(after(/^declared value:\s*(.+)$/i)), ref = /#(\d{5,})/.exec(text)?.[1] ?? '', when = /(\d{1,2})\.(\d{1,2})\.(\d{2,4})/.exec(after(/^submission date:\s*(.+)$/i)), sum = items.reduce((a, i) => a + (cents(i.declared) ?? 0), 0)
+  if (count && count !== items.length) notes.push(`The slip says ${count} items, but ${items.length} were found. Compare them.`); if (worth != null && Math.abs(worth - sum) >= 100) notes.push(`The slip says a declared value of ${T(worth)}, but the cards add up to ${T(sum)}.`); else if (count === items.length) notes.push(`All ${count} items were found, and their declared values add up to the ${T(worth ?? sum)} on the slip.`)
+  if (paid != null) notes.push(`The slip gives one paid total of ${T(paid)}${back ? `, with ${T(back)} of return shipping` : ''}, and no fee per card. The rest, ${T(paid - (back ?? 0))}, is in Additional fees and is shared between the cards. Add what you paid to send the parcel as outbound shipping.`)
+  const list = items.map(({ text: told, declared }) => { const text = told.replace(/â€[”\u201d]/g, '—').replace(/â€™/g, '’'); const note = [/#?\{?\(([^()]*(?:\([^()]*\))?[^()]*)\)\}?\s*$/.exec(text)?.[1]], body = text.replace(/#?\{?\([^()]*(?:\([^()]*\))?[^()]*\)\}?\s*$/, '').trim(), m = /^(?:\(([^)]*)\)\s*(?:\d{4}\s+)?)?(?:(\d{4}(?:-\d{2,4})?)\s+)?(?:(pok[eé]mon|one piece|riftbound)\s+)?(?:tcg\s+)?(.*?)\s*#(\S+)\s+(.+)$/i.exec(body); if (!m) return [text, '', '', '', '', declared, '', text]
+    let [, g1, year, g2, set, number, name] = m, finish = ''; const tail = (from: string, r: RegExp) => { const x = r.exec(from); if (!x) return from; const w = x[1].toLowerCase(); if (/reverse/.test(w)) finish = 'Reverse Holo'; else if (/cosmos/.test(w)) finish ||= 'Cosmos Holo'; else if (/holo|foil/.test(w)) finish ||= 'Holo'; if (/cracked|stamp|shiny/.test(w)) note.unshift(x[1].replace(/\bholo( r)?\b/ig, '').trim()); return from.slice(0, x.index).trim() }
+    set = tail(set, /\s+(reverse foil|cosmos holo(?: r)?|holo(?: r)?|foil|stamped|shiny)$/i); name = name.replace(/\s+(UR|SR|R|P)$/, ''); name = tail(name, /\s+((?:cracked ice |cosmos )?holo(?: r)?)$/i); name = tail(name, /\s+(stamp(?: \[[^\]]*\])?)$/i); const jp = /\bjapanese\b/i.test(set) ? 'Japanese' : ''
+    return [name, set.replace(/\bjapanese\b/i, '').trim(), number, jp, finish, declared, g2 ?? g1 ?? '', [note.filter(Boolean).join(', '), year].filter(Boolean).join(', ')] })
+  return { format: 'Beckett packing slip', notes, blocks: [{ where: 'Item', grid: [...([['Company', 'BGS'], ['Submission reference', ref], ['Submission date', when ? { date: `${+when[3] < 100 ? 2000 + +when[3] : when[3]}-${when[2].padStart(2, '0')}-${when[1].padStart(2, '0')}` } : ''], ['Service level', after(/^service level:\s*(.+)$/i)], ['Return shipping', back ?? ''], ['Additional fees', paid == null ? '' : paid - (back ?? 0)], ['Submission total', paid ?? '']] as Cell[][]).filter(r => r[1] !== '').map(([a, b]) => [a, typeof b === 'number' ? T(b) : b]), [], ['Name', 'Set', 'Card number', 'Language', 'Variant', 'Declared value', 'Game', 'Notes'], ...list] }] }
+}
 /** Text of a PDF, put back into columns by its position on the page. A scanned page has no text and cannot be read. */
 async function pdf(b: ArrayBuffer, isHeader: (cells: string[]) => boolean): Promise<Opened> {
   let lib: any; try { lib = await import(/* @vite-ignore */ new URL('pdf.js', document.baseURI).href) } catch { throw new Error('PDF_READER') }
   let doc: any; try { doc = await lib.open(new Uint8Array(b)) } catch (e) { throw new Error((e as Error).name === 'PasswordException' ? 'PDF_LOCKED' : 'NOT_READABLE') }
-  const blocks: Block[] = [], notes: string[] = []; let empty = 0, head: { x: number; x2: number }[] | null = null, width = 0, under = 0
+  const blocks: Block[] = [], notes: string[] = [], raw: string[][] = []; let empty = 0, head: { x: number; x2: number }[] | null = null, width = 0, under = 0
   for (let p = 1; p <= doc.numPages; p++) {
     const items = (await (await doc.getPage(p)).getTextContent()).items.filter((i: any) => i.str?.trim()).map((i: any) => ({ s: i.str as string, x: i.transform[4] as number, y: i.transform[5] as number, w: i.width as number, h: Math.abs(i.transform[3]) || 10 })) as { s: string; x: number; y: number; w: number; h: number }[]
     if (!items.length) { empty++; continue } items.sort((a, b) => b.y - a.y || a.x - b.x); const rows: typeof items[] = []; for (const i of items) { const r = rows[rows.length - 1]; r && Math.abs(r[0].y - i.y) < Math.max(3, i.h * .5) ? r.push(i) : rows.push([i]) }
     let lines: string[] = [], grid: Cell[][] | null = null; const flush = () => { if (lines.length) blocks.push({ where: `Page ${p}`, lines }); if (grid?.length) blocks.push({ where: `Page ${p}`, grid }); lines = []; grid = null }
     for (const r of rows) {
       r.sort((a, b) => a.x - b.x); const cells: { s: string; x: number; x2: number }[] = []; for (const i of r) { const c = cells[cells.length - 1], gap = c ? i.x - c.x2 : 0; if (c && gap < Math.max(6, i.h * .9)) { c.s += (gap > i.h * .12 && !/\s$/.test(c.s) ? ' ' : '') + i.s; c.x2 = i.x + i.w } else cells.push({ s: i.s, x: i.x, x2: i.x + i.w }) }
-      if (cells.length > 1 && isHeader(cells.map(c => c.s.trim()))) { flush(); head = cells; width = cells.length; grid = [cells.map(c => c.s.trim())]; under = r[0].y; continue }
+      raw.push(cells.map(c => c.s.trim())); if (cells.length > 1 && isHeader(cells.map(c => c.s.trim()))) { flush(); head = cells; width = cells.length; grid = [cells.map(c => c.s.trim())]; under = r[0].y; continue }
       const near = under - r[0].y, columnOf = (c: { x: number; x2: number }) => { let k = 0, d = 1e9; head!.forEach((h, i) => { const e = Math.min(Math.abs(h.x - c.x), Math.abs(h.x2 - c.x2), Math.abs((h.x + h.x2 - c.x - c.x2) / 2)); if (e < d) { d = e; k = i } }); return k }
       // text that did not fit in its cell goes on in the line below
       if (head && grid && grid.length > 1 && cells.length < Math.max(2, width / 2) && near > 0 && near < r[0].h * 1.7) { const last = grid[grid.length - 1] as string[]; for (const c of cells) { const k = columnOf(c); last[k] = last[k] + (/[-/]$/.test(last[k]) || !last[k] ? '' : ' ') + c.s.trim() } under = r[0].y; continue }
@@ -70,6 +85,7 @@ async function pdf(b: ArrayBuffer, isHeader: (cells: string[]) => boolean): Prom
     flush()
   }
   if (empty === doc.numPages) throw new Error('PDF_SCANNED'); if (empty) notes.push(`${empty} ${empty === 1 ? 'page has' : 'pages have'} no readable text, for example because ${empty === 1 ? 'it is' : 'they are'} scanned. Nothing was read from ${empty === 1 ? 'it' : 'them'}.`)
+  const slip = beckett(raw); if (slip) return slip
   notes.push('A PDF stores positions, not columns. Compare the records with the original.'); return { format: 'PDF', blocks, notes }
 }
 export const fromText = (t: string, format = 'Text', where = 'Line'): Opened => { const by = separatorOf(t); return { format, notes: [], blocks: [{ where, lines: t.split(/\r?\n/), first: 1, ...(by ? { grid: separated(t, by) } : {}) }] } }

@@ -3,7 +3,8 @@
 import { cents } from './sale'
 import { CONDITION, EDITION, FINISH, GAME, LANGUAGE, SEALED } from './labels'
 import { COMPANIES, GRADES, SETS } from './catalogue'
-import { cardsNow, plain, type Found } from './cards'
+import { cardsNow, plain } from './cards'
+import { findListed } from './listed'
 import { STAGE } from './grading'
 import { fromSerial, type Block, type Cell, type Opened } from './read'
 
@@ -14,24 +15,25 @@ const F = (name: string, kind: Kind, words: string) => ({ name, kind, words: wor
 /** Every piece of information the app can store, with the column names people use for it (English and Spanish). */
 export const FIELDS = {
   id: F('Inventory ID', 'text', 'inventory id,item id,card id,id inventario'),
-  game: F('Game', 'game', 'game,tcg,tcg game,card game,juego,franchise,brand'),
+  game: F('Game', 'game', 'game,tcg,tcg game,card game,juego,franchise,brand,category,categoria'),
   name: F('Name', 'text', 'name,card name,card,cards,pokemon,pokemon name,character,title,item,item name,product,product name,nombre,carta,cartas,nombre carta,producto,articulo'),
   set: F('Set', 'text', 'set,set name,expansion,expansion set,series,edicion set,coleccion,expansion name,set nombre'),
   number: F('Card number', 'text', 'number,card number,no,nr,num,n,card no,collector number,collector no,set number,numero,numero carta,n carta,card #,#'),
   language: F('Language', 'language', 'language,lang,idioma,lengua'),
   rarity: F('Rarity', 'text', 'rarity,rareza'),
   condition: F('Condition', 'condition', 'condition,cond,card condition,estado,estado carta,conservacion,state'),
-  variant: F('Edition or variant', 'variant', 'variant,variation,edition,finish,version,printing,print,foil,holo,acabado,variante,edicion,tipo carta'),
+  variant: F('Edition or variant', 'variant', 'variant,variation,edition,finish,version,printing,print,foil,holo,variance,acabado,variante,edicion,tipo carta'),
   qty: F('Quantity', 'qty', 'quantity,qty,copies,count,units,amount of cards,cantidad,cant,copias,uds,unidades'),
-  price: F('Purchase price, each', 'money', 'purchase price,price,cost,paid,buy price,bought for,price paid,purchase cost,unit price,price each,card cost,original cost,original purchase cost,acquisition cost,cost price,precio,precio compra,precio de compra,coste,costo,pagado,precio unidad'),
+  price: F('Purchase price, each', 'money', 'purchase price,price,cost,average cost paid,average cost,avg cost,cost paid,paid,buy price,bought for,price paid,purchase cost,unit price,price each,card cost,original cost,original purchase cost,acquisition cost,cost price,precio,precio compra,precio de compra,coste,costo,pagado,precio unidad'),
   price_total: F('Purchase price, all copies', 'money', 'total price,total paid,line total,total cost,precio total,coste total,importe'),
   market: F('Market value', 'money', 'market value,market price,value,current value,market,worth,valor,valor mercado,valor de mercado,precio mercado'),
-  date: F('Purchase date', 'date', 'purchase date,date,bought,bought on,acquired,date acquired,acquired on,order date,fecha,fecha compra,fecha de compra'),
+  personal: F('Personal valuation', 'money', 'personal valuation,personal value,my valuation,my value,price override,valoracion'),
+  date: F('Purchase date', 'date', 'purchase date,date,bought,bought on,acquired,date acquired,acquired on,order date,date added,added,added on,fecha,fecha compra,fecha de compra'),
   seller: F('Seller', 'text', 'seller,bought from,vendor,vendedor,comprado a'),
   source: F('Where you got it', 'text', 'source,shop,store,marketplace,platform,tienda,plataforma,origen'),
   order: F('Order reference', 'text', 'order,order number,order reference,order id,order no,invoice,invoice number,pedido,numero pedido,factura'),
   ship: F('Order shipping', 'money', 'order shipping,purchase shipping,shipping paid,envio pedido'),
-  place: F('Kept in', 'text', 'location,kept in,storage,binder,box,ubicacion,carpeta,caja'),
+  place: F('Kept in', 'text', 'location,kept in,storage,binder,box,portfolio,portfolio name,ubicacion,carpeta,caja'),
   notes: F('Notes', 'text', 'notes,note,comment,comments,remarks,observations,notas,nota,comentarios,observaciones'),
   sealed: F('Product type', 'sealed', 'product type,sealed type,type of product,type,tipo,tipo producto,tipo de producto'),
   company: F('Grading company', 'company', 'grading company,company,grader,graded by,grading,grading service,empresa,compania,certificadora,gradeadora'),
@@ -63,7 +65,7 @@ const ORDER: Field[] = ['order', 'seller', 'source', 'date', 'ship']
 const key = (s: unknown) => plain(String(s ?? '')).replace(/º|ª/g, '').replace(/[_\-–—/().:€$%*]+/g, ' ').replace(/\b(eur|euro|euros)\b/g, ' ').replace(/\s+/g, ' ').trim()
 const WORDS = new Map<string, Field[]>(); for (const [f, d] of Object.entries(FIELDS) as [Field, typeof FIELDS[Field]][]) for (const w of [key(d.name), ...d.words.map(key)]) { const l = WORDS.get(w) ?? []; if (w && !l.includes(f)) WORDS.set(w, [...l, f]) }
 /** The fields a column name could mean, best first. */
-export function meaning(name: unknown): Field[] { const k = key(name); if (!k) return []; const hit = WORDS.get(k) ?? WORDS.get(k.replace(/#/g, '').trim()); if (hit) return hit; let best: Field[] = [], len = 0; if (k.split(' ').length <= 5) for (const [w, f] of WORDS) if (w.length > 4 && w.length > len && (` ${k} `).includes(` ${w} `)) { best = f; len = w.length } return best }
+export function meaning(name: unknown): Field[] { const k = key(name); if (!k) return []; const hit = WORDS.get(k) ?? WORDS.get(k.replace(/#/g, '').trim()) ?? WORDS.get(key(String(name).replace(/\([^)]*\)/g, '')) || '-'); if (hit) return hit; let best: Field[] = [], len = 0; if (k.split(' ').length <= 5) for (const [w, f] of WORDS) if (w.length > 4 && w.length > len && (` ${k} `).includes(` ${w} `)) { best = f; len = w.length } return best }
 
 // ---------------------------------------------------------------- values
 const back = (m: Record<string, string>, more: Record<string, string>) => new Map([...Object.entries(m).flatMap(([k, n]) => [[key(k), k], [key(n), k]]), ...Object.entries(more).flatMap(([k, l]) => l.split(',').map(w => [key(w), k]))] as [string, string][])
@@ -101,7 +103,7 @@ export function readValue(f: string, c: Cell): Read {
   if (kind === 'language') { const v = VALUES.language.get(k); return v ? { v } : { v: t, bad: 'This language is not known. Choose one.' } }
   if (kind === 'condition') { const v = VALUES.condition.get(k); if (v) return { v }; const c = readValue('company', t); if (c.v && c.v !== 'Other' && c.also?.grade) return { v: '', also: c.also.company ? c.also : { ...c.also, company: c.v } }; return { v: t, bad: `“${t}” is not in the app’s list. Choose the condition.` } }
   if (kind === 'sealed') { const v = VALUES.sealed.get(k); return v ? { v } : { v: '', warn: `The product type “${t}” is not known.`, also: { note: `Type: ${t}` } } }
-  if (kind === 'variant') { const a: Record<string, string> = {}; let left = k; for (const x of ['edition', 'finish'] as const) { const whole = VALUES[x].get(left); if (whole) { a[x] = whole; left = ''; break } } if (left) for (const part of t.split(/[,/+&]| - /)) { const p = key(part); if (!p) continue; if (VALUES.edition.has(p) && !a.edition) a.edition = VALUES.edition.get(p)!; else if (VALUES.finish.has(p) && !a.finish) a.finish = VALUES.finish.get(p)!; else a.note = [a.note, part.trim()].filter(Boolean).join(', ') } return { v: '', also: { ...a, ...(a.note ? { note: `Variant: ${a.note}` } : {}) }, ...(a.note ? { warn: `“${a.note}” is not a finish the app knows. It is kept in the notes.` } : {}) } }
+  if (kind === 'variant') { const a: Record<string, string> = {}; let left = k; for (const x of ['edition', 'finish'] as const) { const whole = VALUES[x].get(left); if (whole) { a[x] = whole; left = ''; break } } if (left) for (const [w, v] of VALUES.edition) if (left.startsWith(w + ' ') && VALUES.finish.has(left.slice(w.length + 1))) { a.edition = v; a.finish = VALUES.finish.get(left.slice(w.length + 1))!; left = ''; break } if (left) for (const part of t.split(/[,/+&]| - /)) { const p = key(part); if (!p) continue; if (VALUES.edition.has(p) && !a.edition) a.edition = VALUES.edition.get(p)!; else if (VALUES.finish.has(p) && !a.finish) a.finish = VALUES.finish.get(p)!; else a.note = [a.note, part.trim()].filter(Boolean).join(', ') } return { v: '', also: { ...a, ...(a.note ? { note: `Variant: ${a.note}` } : {}) }, ...(a.note ? { warn: `“${a.note}” is not a finish the app knows. It is kept in the notes.` } : {}) } }
   if (f === 'number' && typeof c === 'object') return { v: t, bad: 'Excel turned this card number into a date. Type the number again.' }
   return { v: f === 'number' ? t.replace(/^(#|n[ºo°.]\s*)/i, '') : t }
 }
@@ -120,24 +122,34 @@ const merge = (r: Rec, f: string, x: Read) => {
 /** Corrects or fills one field by hand. */
 export function setField(r: Rec, f: string, value: string): Rec { const n: Rec = { ...r, f: { ...r.f }, bad: { ...r.bad }, filled: r.filled.filter(x => x !== f) }; delete n.bad[f]; if (!value.trim()) { delete n.f[f]; return n } const kind = (FIELDS as any)[f]?.kind; if (['money', 'date', 'qty'].includes(kind)) { const x = readValue(f, value); n.f[f] = x.bad ? value : value.trim(); if (x.bad) n.bad[f] = x.bad } else n.f[f] = value; if (f === 'company' && value) delete n.f.raw; return n }
 
-let sets: { of: unknown; names: Map<string, string>; by: Map<string, Found[]> } | null = null
-/** The built-in Pokémon list, by collector number and by set name or code. */
-function known() { const list = cardsNow(); if (sets?.of !== list) { const names = new Map<string, string>(), by = new Map<string, Found[]>(); for (const s of SETS) names.set(plain(s), s); for (const c of list) { names.set(plain(c.set), c.set); if (c.code) names.set(plain(c.code), c.set); const k = num(c.number), l = by.get(k); l ? l.push(c) : by.set(k, [c]) } sets = { of: list, names, by } } return sets }
+let sets: { of: unknown; names: Map<string, string> } | null = null
+/** The sets of the built-in Pokémon list, by name or code. */
+function known() { const list = cardsNow(); if (sets?.of !== list) { const names = new Map<string, string>(); for (const s of SETS) names.set(plain(s), s); for (const c of list) { names.set(plain(c.set), c.set); if (c.code) names.set(plain(c.code), c.set) } sets = { of: list, names } } return sets }
 export const num = (n: string) => plain(n.split('/')[0]).replace(/\s|^#/g, '').replace(/^0+(?=\d)/, ''), setName = (t: string) => known().names.get(plain(t))
-/** Completes set, number and rarity from the card list, only when exactly one card has that name and number. */
-function complete(r: Rec) {
-  const f = r.f; if (!f.name || f.kind === 'sealed' || (f.game && f.game !== 'pokemon')) return; const full = f.set && setName(f.set); if (full && full !== f.set && f.set.length <= 5) { f.set = full; r.filled.push('set') } if (!f.number) return
-  const total = f.number.split('/')[1], same = (known().by.get(num(f.number)) ?? []).filter(c => (!total || num(c.number.split('/')[1] ?? '') === num(total) || c.total === +total) && (!f.set || plain(c.set) === plain(f.set))), hit = same.filter(c => [plain(c.name), plain(c.original)].includes(plain(f.name)) && (f.language === 'ja') === (c.language === 'ja')), one = new Set(hit.map(c => c.set)).size === 1 ? hit[0] : undefined
-  if (one) { if (!f.game) { f.game = 'pokemon'; r.filled.push('game') } if (!f.set) { f.set = one.set; r.filled.push('set') } if (!f.rarity && one.rarity) { f.rarity = one.rarity; r.filled.push('rarity') } if (!f.number.includes('/') && one.number.includes('/')) { f.number = one.number; r.filled.push('number') } f.code = one.code; f.setTotal = String(one.total || '') }
-  else if (f.game === 'pokemon' && f.set && same.length === 1 && !hit.length && !plain(same[0].name).includes(plain(f.name)) && !plain(f.name).includes(plain(same[0].name))) r.warn.push(`In the card list, ${same[0].number} in ${same[0].set} is ${same[0].name}. Check the name or number.`)
+/** Completes set, number and rarity from the card list, only when exactly one card has that name, number and set. */
+function complete(r: Rec, maker: Maker1) {
+  const f = r.f; if (!f.name || f.kind === 'sealed' || (f.game && f.game !== 'pokemon') || !f.number) return
+  const { card, other, ja } = findListed({ name: f.name, number: f.number, set: f.set, language: f.language ?? '' })
+  if (!card) { if (ja && maker && !f.language) { f.language = 'ja'; r.filled.push('language') } if (other && f.game === 'pokemon' && !f.name.toLowerCase().includes(other.name.toLowerCase().split(' ')[0])) r.warn.push(`In the card list, ${other.number} in ${other.set} is ${other.name}. Check the name or number.`); return }
+  const put = (k: string, v: string) => { if (v && f[k] !== v) { f[k] = v; r.filled.push(k) } }; if (!f.game) put('game', 'pokemon'); if (card.language === 'en' || !f.set) put('set', card.set); if (!f.rarity) put('rarity', /promos/i.test(card.set) ? 'Promo' : card.rarity); if (card.number.includes('/') || !f.number.includes('/')) put('number', card.number); f.code = card.code; f.setTotal = String(card.total || '')
+  if (maker) { const more = [...f.name.matchAll(/\(([^)]*)\)?/g)].map(m => m[1].trim()).filter(Boolean); if (more.length) f.notes = [f.notes, more.join(', ')].filter(Boolean).join('. '); const bare = f.name.replace(/\([^)]*\)?/g, '').replace(/\s+/g, ' ').trim(); if (plain(bare).includes(plain(card.name))) f.name = bare; else { if (plain(bare).replace(/[^a-z\d]/g, '') !== plain(card.name).replace(/[^a-z\d]/g, '')) f.notes = [`Your file says: ${bare}`, f.notes].filter(Boolean).join('. '); f.name = card.name } if (!f.language) put('language', card.language) }
 }
-function finish(r: Rec, dest: Dest, game: string): Rec {
-  const f = r.f
+/** Lists in a known form, where more can be read for certain. */
+type Maker1 = '' | 'collectr' | 'beckett'
+/** Collectr repeats the number and the language in the name: "Tyranitar EX (91 Full Art)", "Carmine (JP)", "Nami (OP15-086) (Alternate Art)". */
+function tidy(r: Rec) {
+  const f = r.f, n = (f.number ?? '').split('/')[0].replace(/^0+(?=\d)/, ''), tail = n.replace(/^.*-0*/, ''), isNum = (t: string) => { const x = t.replace(/^#/, '').replace(/^0+(?=\d)/, '').toLowerCase(); return !!n && (x === n.toLowerCase() || x === tail.toLowerCase()) }
+  if (!f.name) return; f.name = f.name.replace(/\(([^)]*)\)/g, (_, t: string) => { const lang = { JP: 'ja', CN: 'zh-hans', KR: 'ko' }[t.trim()]; if (lang) { f.language ??= lang; return '' } const w = t.trim().split(/\s+/); if (isNum(w[0])) w.shift(); return w.length ? `(${w.join(' ')})` : '' }).replace(new RegExp(`\\s+-\\s+${n.replace(/[^\w-]/g, '') || 'zzz'}(?=\\s|$)`), '').replace(/\s+\d+\/\d+$/, x => x.trim() === f.number ? '' : x).replace(/\s+/g, ' ').trim()
+  if (/\(jp\)|\bjp$/i.test(f.set ?? '')) f.language ??= 'ja'; if (f.notes) { f.notes = f.notes.replace(/^[;,\s]+/, ''); if (!f.notes) delete f.notes }
+  if (!f.number) { const k = key(f.name), m = [...VALUES.sealed].filter(([w]) => w.length > 5 && ` ${k} `.includes(` ${w} `)).sort((a, b) => b[0].length - a[0].length)[0]; if (m) { f.kind = 'sealed'; f.sealed = m[1]; delete f.condition; delete f.finish } }
+}
+function finish(r: Rec, dest: Dest, game: string, maker: Maker1): Rec {
+  const f = r.f; if (maker === 'collectr') tidy(r); else if (f.name && f.number && f.name.endsWith(`(${f.number.split('/')[0]})`)) f.name = f.name.slice(0, f.name.lastIndexOf('(')).trim()
   if (f.name && !f.number) { const m = NUMBER.exec(f.name); if (m) { f.number = m[1].replace(/^#\s?/, ''); f.name = f.name.replace(m[1], '').replace(/[(#]\s*\)?\s*$|\(\s*\)/g, '').replace(/\s+/g, ' ').replace(/[\s,\-–]+$/, '').trim() || f.name } }
   if (f.set && !f.number) { const m = NUMBER.exec(f.set) ; if (m) { f.number = m[1].replace(/^#\s?/, ''); f.set = f.set.replace(m[1], '').replace(/[(#)]/g, '').replace(/[\s,\-–]+$/, '').trim() } }
   if (!f.game && f.number && gameOfNumber(f.number)) { f.game = gameOfNumber(f.number); r.filled.push('game') }
   if (dest === 'sealed') { f.kind = 'sealed'; if (!f.sealed && f.name) { const k = key(f.name), m = [...VALUES.sealed].filter(([w]) => w.length > 2 && ` ${k} `.includes(` ${w} `)).sort((a, b) => b[0].length - a[0].length)[0]; if (m) { f.sealed = m[1]; r.filled.push('sealed') } } }
-  complete(r); if (!f.game && game) { f.game = game; r.filled.push('game') } if (f.grade && !f.company && !r.bad.grade) r.warn.push('There is a grade but no grading company.'); if (f.raw && (f.company || f.grade)) delete f.raw; return r
+  complete(r, maker); if (!f.game && game) { f.game = game; r.filled.push('game') } if (f.grade && !f.company && !r.bad.grade) r.warn.push('There is a grade but no grading company.'); if (f.raw && (f.company || f.grade)) delete f.raw; return r
 }
 
 // ---------------------------------------------------------------- lines of text
@@ -179,7 +191,8 @@ function heading(line: string, ctx: Context, dest: Dest): boolean {
 }
 /** Which of the possible meanings fits the values and the destination. */
 export function pick(opts: Field[], values: Cell[], dest: Dest): Field | '' {
-  if (opts.length < 2 && !(opts[0] === 'condition' || opts[0] === 'date' || opts[0] === 'status' || opts[0] === 'number' || opts[0] === 'sealed' || opts[0] === 'ship_to' || opts[0] === 'grade' || opts[0] === 'company' || opts[0] === 'id')) return opts[0] ?? ''
+  if (opts.length < 2 && !(opts[0] === 'condition' || opts[0] === 'game' || opts[0] === 'date' || opts[0] === 'status' || opts[0] === 'number' || opts[0] === 'sealed' || opts[0] === 'ship_to' || opts[0] === 'grade' || opts[0] === 'company' || opts[0] === 'id')) return opts[0] ?? ''
+  if (opts[0] === 'game' && !values.some(x => VALUES.game.has(key(x)))) return ''
   const v = values.filter(x => x !== '').slice(0, 30), share = (f: Field) => v.length ? v.filter(x => { const r = readValue(f, x); return !r.bad && !(f === 'company' && r.v === 'Other') && !(f === 'sealed' && !r.v) }).length / v.length : 0, o = opts[0]
   if (o === 'condition' && v.length && share('condition') < .5 && share('status') >= .5) return 'status'; if (o === 'status' && share('status') < .5 && share('condition') >= .5) return 'condition'; if (o === 'date' && dest === 'grading') return 'sent_on'
   if (o === 'sealed') return share('sealed') >= .5 ? 'sealed' : share('game') >= .5 && v.every(x => VALUES.game.has(key(x))) ? 'game' : dest === 'sealed' ? 'sealed' : share('variant') ? 'variant' : ''; if (o === 'ship_to' && dest === 'purchases') return 'ship'; if (o === 'grade' && v.length && share('grade') < .4 && share('company') >= .5) return 'company'
@@ -196,7 +209,7 @@ const show = (c: Cell) => typeof c === 'object' ? c.date : String(c)
 
 // ---------------------------------------------------------------- everything together
 export function analyse(opened: Opened, dest: Dest, game: string, maps: Record<string, Table['map']> = {}): Pick<Session, 'tables' | 'recs' | 'groups' | 'notes'> {
-  const tables: Table[] = [], recs: (Rec & { ctx?: Context })[] = [], notes = [...opened.notes]; let ctx: Context = { f: {}, bad: {}, n: 0 }, dates = false, carried = 0; const tabled = opened.blocks.some(b => b.grid && !b.lines)
+  const tables: Table[] = [], recs: (Rec & { ctx?: Context })[] = [], notes = [...opened.notes]; let ctx: Context = { f: {}, bad: {}, n: 0 }, dates = false, carried = 0, free = 0, dated = false; const heads = opened.blocks.flatMap(b => b.grid?.slice(0, 3) ?? []).map(r => r.map(key).join('|')), maker: Maker1 = opened.format === 'Beckett packing slip' ? 'beckett' : heads.some(h => /average cost paid/.test(h) && /portfolio name/.test(h)) ? 'collectr' : '', tabled = opened.blocks.some(b => b.grid && !b.lines)
   const keep = () => ({ f: { ...ctx.f }, bad: { ...ctx.bad }, n: ctx.n }), add = (r: Rec) => { recs.push({ ...r, id: `r${recs.length + 1}`, ctx: ctx = ctx }) }
   /** Shipping or a date written below the cards belongs to them too. A new submission, game or language starts fresh. */
   const about = (c: Context) => { if (c.n === ctx.n && ['game', 'language', 'condition', 'company', 'set'].every(k => c.f[k] === ctx.f[k])) { Object.assign(ctx.f, c.f); Object.assign(ctx.bad, c.bad) } else ctx = c }
@@ -207,7 +220,7 @@ export function analyse(opened: Opened, dest: Dest, game: string, maps: Record<s
       if (pair && f === 'name' && !split(l).slice(1).some(p => piece(p).f)) { flush(); cur = { id: '', from: at, raw: l, f: { name: pair[2].trim() }, bad: {}, warn: [], filled: [], group: '', act: '', target: '', sure: false }; return }
       if (cur && pair && f && !split(l).slice(1).length) { const g = pick(meaning(pair[1]), [pair[2]], dest) || f; merge(cur, g, readValue(g, pair[2])); cur.raw += '\n' + l; if (ambiguous(pair[2])) dates = true; return }
       flush(); const c = keep(); if (heading(l, c, dest)) { about(c); notes.push(`“${l.length > 90 ? l.slice(0, 90) + '…' : l}” was read as information about the cards near it.`); return }
-      const { f: r, left } = readLine(l, dest); r.from = at; if (tabled && !Object.keys(r.f).some(k => !['name', 'notes', 'set'].includes(k))) { notes.push(`“${l.length > 90 ? l.slice(0, 90) + '…' : l}” (${at}) was not used. It is text next to a table.`); return } if (left.length) { r.f.notes = [r.f.notes, ...left].filter(Boolean).join('. '); r.warn.push(`${left.map(x => `“${x}”`).join(', ')} could not be placed. It is kept in the notes.`) } if (split(l).some(ambiguous)) dates = true; add(r)
+      const { f: r, left } = readLine(l, dest); r.from = at; if (/^(PDF|Word)/.test(opened.format) && /^[^:]{2,40}:\s/.test(l) && !Object.keys(r.f).some(k => !['name', 'notes', 'set'].includes(k))) { notes.push(`“${l.length > 90 ? l.slice(0, 90) + '…' : l}” (${at}) was not used. No card information was found in it.`); return } if (tabled && !Object.keys(r.f).some(k => !['name', 'notes', 'set'].includes(k))) { notes.push(`“${l.length > 90 ? l.slice(0, 90) + '…' : l}” (${at}) was not used. It is text next to a table.`); return } if (left.length) { r.f.notes = [r.f.notes, ...left].filter(Boolean).join('. '); r.warn.push(`${left.map(x => `“${x}”`).join(', ')} could not be placed. It is kept in the notes.`) } if (split(l).some(ambiguous)) dates = true; add(r)
     }); flush()
   }
   const table = (b: Block, title: string) => {
@@ -216,12 +229,13 @@ export function analyse(opened: Opened, dest: Dest, game: string, maps: Record<s
       let h = -1; for (let i = at; i < g.length; i++) if (isHeader(g[i])) { h = i; break }
       const pre = g.slice(at, h < 0 ? g.length : h), list = (from: number, rows: Cell[][], head: Cell[] | null) => {
         const width = Math.max(...rows.map(r => r.length), head?.length ?? 0), id = `${b.where}#${++part}`, values = (i: number) => rows.map(r => r[i] ?? ''), map: Table['map'] = maps[id] ?? (head ? (() => { const used = new Set<string>(), order = [...Array(width).keys()].map(i => ({ i, opts: meaning(head[i] ?? ''), exact: WORDS.has(key(head[i] ?? '')) || WORDS.has(key(head[i] ?? '').replace(/#/g, '').trim()) })).sort((a, b) => +b.exact - +a.exact || a.i - b.i), out: Field[] = Array(width).fill(''); for (const { i, opts } of order) { let f = pick(opts, values(i), dest); if (f && used.has(f)) f = opts.find(x => !used.has(x)) ?? ''; if (f) { used.add(f); out[i] = f } } return out })() : byContent(rows, width, dest))
+        if (maker === 'collectr' && head && !maps[id]) head.forEach((h, i) => { if (key(h) === 'watchlist') map[i] = 'ignore'; if (key(h) === 'date added') dated = true })
         tables.push({ id, where: title || b.where, head: Array.from({ length: width }, (_, i) => show(head?.[i] ?? '') || `Column ${i + 1}`), sample: Array.from({ length: width }, (_, i) => show(values(i).find(x => x !== '') ?? '')), map, guessed: !head }); let last: Record<string, string> = {}
         rows.forEach((row, n) => {
           const full = row.map((c, i) => [c, i] as const).filter(x => x[0] !== ''); if (!full.length) return; const raw = full.map(([c, i]) => `${head ? show(head[i] ?? '') + ': ' : ''}${show(c)}`).join(' | '), alone = full.length <= 2 && full.every(([, i]) => i <= 2), first = full[0][0]
           if (alone && head && typeof first === 'string' && !(map[full[0][1]] === 'name' && full.length === 1 && !/submission|batch|total|lote|env[ií]o/i.test(first))) { const l = full.map(([c]) => show(c)).join(': '), f = full.length === 2 ? pick(meaning(first), [full[1][0]], dest) : ''; if (f && (SUB.includes(f) || ORDER.includes(f))) { const x = readValue(f, full[1][0]); ctx = footer(ctx, f, x); notes.push(`“${l}” (${b.where} row ${from + n + 1}) was read as ${FIELD[f].toLowerCase()}.`); return } const c = keep(); if (full.length === 1 && heading(first, c, dest)) { about(c); notes.push(`“${first}” (${b.where} row ${from + n + 1}) was read as information about the cards below it.`); last = {}; return } }
           const r: Rec = { id: '', from: `${/^(Row|Line)$/.test(b.where) ? 'Row' : b.where + ', row'} ${from + n + 1}`, raw, table: id, f: {}, bad: {}, warn: [], filled: [], group: '', act: '', target: '', sure: false }, over: string[] = []
-          for (const [c, i] of full) { const f = map[i]; if (f === 'ignore') continue; if (!f) { over.push(`${head && show(head[i] ?? '') ? show(head[i]) : `Column ${i + 1}`}: ${show(c)}`); continue } if ((FIELDS[f].kind === 'date') && ambiguous(c)) dates = true; merge(r, f, readValue(f, c)) }
+          for (const [c, i] of full) { const f = map[i]; if (f === 'ignore') continue; if (maker === 'collectr' && (f === 'price' || f === 'market' || f === 'personal') && !+show(c).replace(/,/g, '')) { if (f === 'price') free++; continue } if (!f) { over.push(`${head && show(head[i] ?? '') ? show(head[i]) : `Column ${i + 1}`}: ${show(c)}`); continue } if ((FIELDS[f].kind === 'date') && ambiguous(c)) dates = true; merge(r, f, readValue(f, c)) }
           if (over.length) { r.f.extra_notes = over.join('. ') }
           if (dest === 'grading' && map.includes('ref')) { if (r.f.ref) last = Object.fromEntries((['ref', 'company', 'sent_on'] as const).filter(k => r.f[k]).map(k => [k, r.f[k]])); else if (last.ref && r.f.name) { for (const [k, v] of Object.entries(last)) if (!r.f[k]) r.f[k] = v; carried++ } }
           add(r)
@@ -240,8 +254,9 @@ const size = (r: Cell[]) => r.filter(c => c !== '').length; let cut = end; if (e
     if (b.own) ctx = { f: {}, bad: {}, n: ctx.n + 1 }; if (b.title) { const c = keep(); if (heading(b.title, c, dest)) ctx = c }
     if (b.grid && (!b.lines || b.grid.some(isHeader) || (opened.format === 'CSV' && !b.grid.slice(0, 5).some(r => r.length < 2)))) table(b, b.where === 'Row' || b.where === 'Line' ? '' : b.where); else if (b.lines) text(b); else if (b.grid) table(b, b.where)
   }
+  if (maker === 'collectr') { notes.unshift('This is a Collectr export. Card numbers and languages inside the names were moved to their own fields. English is used for Pokémon cards that match the English card list.'); if (free) notes.push(`${free} cards have a cost of 0 in Collectr, which means no cost was entered. They are imported with an unknown cost, not as free.`); if (dated) notes.push('The date each card was added to Collectr is used as the date you got it.'); notes.push('Collectr does not say the currency of its prices. They were read as euros.') }
   if (dates) notes.push('Dates such as 03/04/2026 were read as day, month, year.'); if (carried) notes.push(`${carried} ${carried === 1 ? 'row has' : 'rows have'} no submission reference. The one above was used.`)
-  const groups: Group[] = []; for (const r of recs) { const c = r.ctx!; delete r.ctx; for (const k of ['game', 'language', 'condition', 'company', 'company_name', 'set'] as const) if (c.f[k] && !r.f[k] && !(k.startsWith('company') && (r.f.raw || r.f.company)) && !(k === 'condition' && r.f.grade)) { r.f[k] = c.f[k]; if (c.bad[k]) r.bad[k] = c.bad[k] } if (r.f.extra_notes) { r.f.notes = [r.f.notes, r.f.extra_notes].filter(Boolean).join('. '); delete r.f.extra_notes } finish(r, dest, game); grouped(r, c, dest, groups) }
+  const groups: Group[] = []; for (const r of recs) { const c = r.ctx!; delete r.ctx; for (const k of ['game', 'language', 'condition', 'company', 'company_name', 'set'] as const) if (c.f[k] && !r.f[k] && !(k.startsWith('company') && (r.f.raw || r.f.company)) && !(k === 'condition' && r.f.grade)) { r.f[k] = c.f[k]; if (c.bad[k]) r.bad[k] = c.bad[k] } if (r.f.extra_notes) { r.f.notes = [r.f.notes, r.f.extra_notes].filter(Boolean).join('. '); delete r.f.extra_notes } finish(r, dest, game, maker); grouped(r, c, dest, groups) }
   for (const g of groups) gather(g, recs.filter(r => r.group === g.id)); const seen = new Map<string, Rec>(); for (const r of recs) if (r.f.cert) { const k = plain(r.f.cert), o = seen.get(k); if (o) r.warn.push(`The same certificate number is on ${o.from}.`); else seen.set(k, r) }
   return { tables, recs, groups, notes: [...new Set(notes)] }
 }
