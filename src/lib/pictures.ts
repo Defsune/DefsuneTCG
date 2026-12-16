@@ -9,7 +9,7 @@ import { FINISH } from './labels'
 import { listed, pathOf, plain, useCards, type Found } from './cards'
 export const CAN_DOWNLOAD = __SITE__
 const HOST = 'https://assets.tcgdex.net/', CODE: Record<string, string> = { English: 'en', Spanish: 'es', French: 'fr', German: 'de', Italian: 'it', Portuguese: 'pt', Japanese: 'ja' }
-export type Card = { id?: string; kind: string; name: string; set: string; number: string; language: string; finish?: string }
+export type Card = { game?: string; id?: string; kind: string; name: string; set: string; number: string; language: string; finish?: string }
 type Local = { key: string; url: string; small: string; size: number }
 let have = new Map<string, Local>(), links = new Map<string, device.Link>(), space: device.Space = 'real', version = 0
 const none = new Set<string>(), coming = new Map<string, Promise<string>>(), ls = new Set<() => void>(), tell = () => { version++; ls.forEach(f => f()) }
@@ -37,7 +37,7 @@ const special = (i: Card) => { const f = NAMES.get(i.finish ?? '') ?? i.finish ?
 const who = (i: Card) => [i.name, i.set, i.number, i.language, ...(special(i) ? [special(i)] : [])].join('|')
 /** Which pictures are right for a card: its own language first, then the English print of the same card. */
 export function candidates(i: Card): string[] {
-  const code = CODE[i.language] ?? (Object.values(CODE).includes(i.language) ? i.language : ''); if (i.kind !== 'card' || !code) return []
+  const code = CODE[i.language] ?? (Object.values(CODE).includes(i.language) ? i.language : ''); if (i.kind !== 'card' || (i.game ?? 'pokemon') !== 'pokemon' || !code) return []
   const f = listed({ ...i, language: code }); if (!f) return []
   const a = plain(i.name), b = plain(f.name); if (!a || !(a === b || a === plain(f.original) || a.includes(b) || b.includes(a))) return []
   const v = special(i), plainOnes = (code === 'en' || code === 'ja' ? [pathOf(f, code)] : [pathOf(f, code), pathOf(f, 'en')]).filter(Boolean)

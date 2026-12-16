@@ -16,5 +16,5 @@ export const saleDraft = cell(blank, 'sale', d => d.ids.length > 0), quickDraft 
 export const selection = cell<string[]>(() => [])
 export const calc = cell(() => ({ ids: [] as string[], percent: 100, discount: { mode: '€', text: '' } as Either }))
 export const estimate = cell(() => ({ cost: '', price: '', discount: { mode: '€', text: '' } as Either, charged: '', shipping: '', fee: { mode: '%', text: '5' } as Either, other: '', target: 20 }))
-export const noFilters = { type: '', condition: '', language: '', set: '', rarity: '', finish: '', edition: '', place: '', costMin: '', costMax: '', valueMin: '', valueMax: '', from: '', until: '', profit: '' }
+export const noFilters = { gameName: '', type: '', condition: '', language: '', set: '', rarity: '', finish: '', edition: '', place: '', costMin: '', costMax: '', valueMin: '', valueMax: '', from: '', until: '', profit: '' }
 export const filters = cell(() => ({ q: '', status: 'available', sort: 'new', group: false, grid: true, ...noFilters }), 'inventory-view')

@@ -25,6 +25,8 @@ async function start() {
 }
 export function useCards() { const [, r] = useState(0); useEffect(() => { const f = () => r(n => n + 1); ls.add(f); void start(); return () => { ls.delete(f) } }, []); return { state, count: list.length, date } }
 export const preloadCards = () => void start()
+/** Waits until the list can be used, but never longer than a few seconds. */
+export const cardsReady = async () => { void start(); for (let i = 0; i < 80 && state === 'loading'; i++) await new Promise(r => setTimeout(r, 100)) }
 /** "charizard 199", "199/165", "umbreon evolving", "mew 151 205": words match the name or set, numbers match the collector number. */
 export function findCards(q: string, max = 40): Found[] {
   const words = plain(q).split(' ').filter(Boolean); if (!words.length || plain(q).length < 2) return []

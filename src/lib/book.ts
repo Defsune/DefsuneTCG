@@ -72,6 +72,7 @@ export class Book {
         case 'grading.return': this.returned(p); break
         case 'grading.costs': this.gradingCosts(p); break
         case 'grading.delete': this.dropSubmission(p); break
+        case 'import.undo': this.undoImport(p); break
         default: stop('UNKNOWN_OPERATION')
       }
       return { status: 'applied' }
@@ -262,6 +263,36 @@ export class Book {
       }
     }
     if (s) this.note(s.id, p.at, changed || p.reason ? `Costs corrected: ${p.reason}` : 'Costs confirmed')
+  }
+  // ------------------------------------------------------------ import
+  /** Takes back what an import added, one unit at a time. A unit that was sold, graded or changed since is left exactly as it is. */
+  private undoImport(p: any) {
+    const imp = this.get('imports', p.import_id) ?? stop('IMPORT_NOT_FOUND'), units: Row[] = JSON.parse(imp.units), done = new Set<number>(JSON.parse(imp.undone ?? '[]')), kept: Row[] = []
+    for (let i = units.length - 1; i >= 0; i--) { if (done.has(i)) continue; const mark = this.undo!.length; try { this.undoUnit(units[i], { ...p, id: `${p.id}-${i}` }); done.add(i) } catch (e) { while (this.undo!.length > mark) this.undo!.pop()!(); kept.push({ i, why: (e as Error).message }) } }
+    this.change('imports', imp.id, { undone: JSON.stringify([...done]), kept: JSON.stringify(kept), undone_at: p.at, status: kept.length ? 'partly_undone' : 'undone' })
+  }
+  private undoUnit(u: Row, p: any) {
+    const zero = { fee: 0, extra: 0, shipping: 0, insurance: 0, other: 0 }, reason = 'Import undone'
+    const stock = (id: string) => {
+      if (this.reversalOf(id)) return; if (this.by('transaction_corrections', 'original_transaction_id', id).length) stop('HAS_LATER_RECORDS')
+      for (const l of this.by('transaction_lines', 'transaction_id', id)) { const it = l.item_id; if (this.by('photos', 'item_id', it).some(x => !x.deleted_at) || this.by('listings', 'item_id', it).some(x => !x.deleted_at) || this.by('grading_entries', 'item_id', it).some(x => !x.removed_at && !this.get('grading_submissions', x.submission_id)!.deleted_at)) stop('HAS_LATER_RECORDS') }
+      if (this.by('receipts', 'transaction_id', id).some(x => !x.deleted_at)) stop('HAS_LATER_RECORDS')
+      this.correct({ id: `${p.id}-${id}`, original_transaction_id: id, occurred_on: this.get('transactions', id)!.occurred_on, correction_type: 'reversal', reason })   // same day, so every month is as it was before the import
+    }
+    if (u.k === 'stock') { for (const [item, total] of Object.entries(u.costs ?? {})) { const own = this.by('additional_expenses', 'item_id', item).filter(x => x.grading_part && !x.submission_id); if (sum(own.map(x => x.amount_cents)) !== total) stop('CHANGED_SINCE'); this.gradingCosts({ id: `${p.id}-c`, at: p.at, on: own[0]?.incurred_on ?? p.on, submission_id: null, reason, rows: [{ item_id: item, ...zero }] }) } stock(u.tx) }
+    else if (u.k === 'submission') {
+      const s = this.get('grading_submissions', u.id)!; if (s.deleted_at) return; const list = this.entries(u.id); if (s.status !== u.status || list.length !== u.items.length || list.some(e => !u.items.includes(e.item_id))) stop('CHANGED_SINCE')
+      if (s.status === 'returned') {
+        for (const e of list) { const copy = this.get('card_copies', e.item_id)!; if (this.get('item_exits', e.item_id)) stop('ITEM_ALREADY_LEFT'); if (this.grading(e.item_id)) stop('ITEM_AT_GRADING'); if (e.outcome === 'graded' && (copy.grading_company_code !== s.company_code || copy.grade !== e.final_grade || (copy.certificate_number ?? null) !== (e.certificate_number ?? null))) stop('CHANGED_SINCE') }
+        this.gradingCosts({ id: `${p.id}-c`, at: p.at, on: this.by('additional_expenses', 'submission_id', s.id)[0]?.incurred_on ?? p.on, submission_id: s.id, reason, split: s.split, ship_to_cents: 0, ship_back_cents: 0, insurance_cents: 0, other_cents: 0, rows: list.map(e => ({ item_id: e.item_id, ...zero })) })
+        for (const [item, before] of Object.entries(u.copies ?? {})) this.change('card_copies', item, before as Row)
+        for (const e of list) this.change('grading_entries', e.id, { removed_at: p.at })
+        this.change('grading_submissions', s.id, { deleted_at: p.at }); this.note(s.id, p.at, reason)
+      } else this.dropSubmission({ submission_id: s.id, at: p.at })
+      for (const t of u.txs) stock(t)
+    } else if (u.k === 'edit') { const r = this.get(u.table, u.key) ?? stop('RECORD_NOT_FOUND'); for (const [k, v] of Object.entries(u.after)) if ((r[k] ?? null) !== (v ?? null)) stop('CHANGED_SINCE'); this.change(u.table, u.key, u.before) }
+    else if (u.k === 'value') { if (this.get('item_valuations', u.id)) this.write('item_valuations', u.id, undefined) }
+    else if (u.k === 'draft') { if (this.get('import_drafts', u.id)?.status === 'open') this.change('import_drafts', u.id, { status: 'discarded' }) }
   }
   private dropSubmission(p: any) { const s = this.open(p.submission_id); for (const e of this.entries(s.id)) this.away(e, false); this.change('grading_submissions', s.id, { deleted_at: p.at }); this.note(s.id, p.at, 'Deleted') }
   private lot(p: any) {
