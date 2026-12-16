@@ -1,5 +1,5 @@
 // Photos and the scanner. Claude's answer is imitated here, so these tests cover the app's handling of it, NOT how well real cards are recognised.
-import { chromium, devices } from 'playwright'; import http from 'node:http'; import fs from 'node:fs'; import sharp from 'sharp'; import JSZip from 'jszip'
+import { chromium, devices } from './pace.mjs'; import http from 'node:http'; import fs from 'node:fs'; import sharp from 'sharp'; import JSZip from 'jszip'
 fs.mkdirSync('/tmp/shots', { recursive: true }); for (const d of ['a', 'b', 'c', 'd']) fs.rmSync('/tmp/scan-' + d, { recursive: true, force: true })
 const srv = http.createServer((q, r) => { const j = q.url.startsWith('/cards.json'); r.setHeader('content-type', j ? 'application/json' : 'text/html'); if (q.url === '/frame') return r.end(`<body style="margin:0"><iframe src="/" allow="camera 'none'; microphone 'none'" sandbox="allow-scripts allow-same-origin allow-forms" style="border:0;width:100vw;height:100vh">`); r.end(fs.readFileSync(j ? 'phone/cards.json' : 'phone/index.html')) }).listen(8797), base = 'http://localhost:8797/'
 let n = 0; const errors = [], ok = (c, t) => { if (!c) { console.log('FAIL  ' + t); process.exit(1) } n++; console.log('pass  ' + t) }

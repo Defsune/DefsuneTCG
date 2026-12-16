@@ -1,5 +1,5 @@
 // Bulk Listing Creator, Lot Builder, Bulk Edit and publishing one by one, with 150 invented cards. No marketplace is contacted.
-import { chromium, devices } from 'playwright'; import http from 'node:http'; import fs from 'node:fs'; import sharp from 'sharp'; import { randomUUID as u } from 'node:crypto'
+import { chromium, devices } from './pace.mjs'; import http from 'node:http'; import fs from 'node:fs'; import sharp from 'sharp'; import { randomUUID as u } from 'node:crypto'
 let n = 0; const ok = (c, t) => { if (!c) { console.log('FAIL  ' + t); process.exit(1) } n++; console.log('pass  ' + t) }; const errors = [], outside = new Set()
 fs.mkdirSync('/tmp/shots', { recursive: true }); for (const d of ['a', 'b']) fs.rmSync('/tmp/bulk-' + d, { recursive: true, force: true })
 http.createServer((q, r) => { const j = q.url.startsWith('/cards.json'); r.setHeader('content-type', j ? 'application/json' : 'text/html'); r.end(fs.readFileSync(j ? 'phone/cards.json' : 'phone/index.html')) }).listen(8821)

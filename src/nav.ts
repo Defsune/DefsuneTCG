@@ -67,6 +67,6 @@ export function parent(route: string) {
   if (route.startsWith('price-') || route.startsWith('prices-')) return 'prices'
   if (route.startsWith('trade-')) return 'trades'
   if (route === 'open-new') return 'sealed'
-  return ['sync', 'design'].includes(route) ? 'settings' : route
+  return ['sync', 'design', 'device'].includes(route) ? 'settings' : route
 }
 export const TAB = (page: string) => page === 'home' ? 'home' : ['inventory', 'sealed', 'collections', 'graded', 'grading', 'import'].includes(page) ? 'inventory' : page === 'scan' ? 'scan' : ['sell', 'listings', 'bulk', 'lot-builder'].includes(page) ? 'sell' : 'more'

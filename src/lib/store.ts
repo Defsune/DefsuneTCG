@@ -64,8 +64,11 @@ function start() { if (started) return; started = true; if (!PHONE) { void load(
 /** Redraws the screen whenever the records change. */
 export function useBook() { start(); const [, set] = useState(0); useEffect(() => { const f = () => set(version); listeners.add(f); f(); return () => { listeners.delete(f) } }, []); return { book, version, ready } }
 
-/** Saves several changes as one step: all of them, or none. Each is checked first, so a mistake is explained straight away. */
-export async function actAll(list: Op[], label: string, photo?: device.Photo | device.Photo[], touches: string[] = []): Promise<string | null> {
+/** Saves several changes as one step: all of them, or none. Each is checked first, so a mistake is explained straight away.
+ *  Steps wait for each other, so a price refresh behind the screen never gets in the way of what you are saving. */
+export function actAll(list: Op[], label: string, photo?: device.Photo | device.Photo[], touches: string[] = []): Promise<string | null> { const r = line.then(() => saveStep(list, label, photo, touches)); line = r.catch(() => {}); return r }
+let line: Promise<unknown> = Promise.resolve()
+async function saveStep(list: Op[], label: string, photo?: device.Photo | device.Photo[], touches: string[] = []): Promise<string | null> {
   if (!PHONE) { for (const o of list) { const r = book.apply(o); if (r.status !== 'applied') { await load().catch(() => {}); return r.error_code ?? 'UNKNOWN' } try { await record(o.operation_type, o.payload, { label, touches }) } catch { await load().catch(() => {}); return 'NOT_SAVED' } } tell(); return null }
   const files = photo ? Array.isArray(photo) ? photo : [photo] : []
   if (files.some(photo => book.by('photos', 'item_id', photo.item_id).some(r => !r.deleted_at && r.sha256 === photo.sha256))) return 'SAME_PHOTO'

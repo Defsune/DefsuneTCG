@@ -14,11 +14,36 @@ export const CAMERA = 'M4 8h3l2-3h6l2 3h3v11H4zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 
 export const liveCamera = () => { const d = document as any, p = d.permissionsPolicy ?? d.featurePolicy; return !!navigator.mediaDevices?.getUserMedia && (p ? p.allowsFeature('camera') : window.parent === window) }
 const size = (n: number) => n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' kB'
 
-export function Live({ shot, fail }: { shot: (f: Blob) => void; fail: (why: string) => void }) {
-  const video = useRef<HTMLVideoElement>(null), [ready, setReady] = useState(false)
-  useEffect(() => { let s: MediaStream | null = null, off = false; void navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1920 } }, audio: false }).then(x => { if (off) return x.getTracks().forEach(t => t.stop()); s = x; video.current!.srcObject = x; void video.current!.play().then(() => setReady(true)) }).catch(e => fail((e as Error).name === 'NotAllowedError' ? 'Camera access was not allowed. Allow it for this site in Chrome, or use Upload image.' : (e as Error).name === 'NotFoundError' ? 'No camera was found. Use Upload image.' : 'The camera could not start. Close other camera apps, or use Upload image.')); return () => { off = true; s?.getTracks().forEach(t => t.stop()) } }, [])
-  const snap = () => { const v = video.current!, c = document.createElement('canvas'), h = v.videoHeight, w = Math.min(v.videoWidth, Math.round(h * .76)); c.width = w; c.height = h; c.getContext('2d')!.drawImage(v, (v.videoWidth - w) / 2, 0, w, h, 0, 0, w, h); c.toBlob(b => b && shot(b), 'image/jpeg', .95) }
-  return <div className="live"><video ref={video} playsInline muted aria-label="Camera preview" /><span className="frame" aria-hidden="true" /><button type="button" className="shutter" aria-label="Capture" disabled={!ready} onClick={snap} /></div>
+/** The lens you chose last, on phones with several. */
+const lens = { get: () => { try { return localStorage.getItem('lens') ?? '' } catch { return '' } }, set: (id: string) => { try { localStorage.setItem('lens', id) } catch { /* only a convenience */ } } }
+/** The live camera. It stops when the app is not in front, so it never uses the battery behind another app, and starts again when you come back. */
+export function Live({ shot, fail, native }: { shot: (f: Blob) => void; fail: (why: string) => void; native?: () => void }) {
+  const video = useRef<HTMLVideoElement>(null), track = useRef<MediaStreamTrack | null>(null), [ready, setReady] = useState(false), [awake, setAwake] = useState(!document.hidden), [id, setId] = useState(lens.get), [all, setAll] = useState<string[]>([]), [can, setCan] = useState({ light: false, point: false }), [light, setLight] = useState(false), [at, setAt] = useState<[number, number] | null>(null)
+  useEffect(() => { const f = () => setAwake(!document.hidden); document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f) }, [])
+  useEffect(() => {
+    setReady(false); setLight(false); if (!awake) return; let s: MediaStream | null = null, off = false
+    void (async () => { try {
+      const size = { width: { ideal: 2560 }, height: { ideal: 1920 } }, open = (v: MediaTrackConstraints) => navigator.mediaDevices.getUserMedia({ video: { ...v, ...size }, audio: false })
+      s = await (id ? open({ deviceId: { exact: id } }).catch(e => { if ((e as Error).name === 'NotAllowedError') throw e; lens.set(''); return open({ facingMode: { ideal: 'environment' } }) }) : open({ facingMode: { ideal: 'environment' } }))
+      if (off) return s.getTracks().forEach(t => t.stop())
+      const t = track.current = s.getVideoTracks()[0], c = (t.getCapabilities?.() ?? {}) as any; video.current!.srcObject = s; await video.current!.play(); if (off) return
+      if (c.focusMode?.includes('continuous')) await t.applyConstraints({ advanced: [{ focusMode: 'continuous' } as any] }).catch(() => {})
+      const l = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'videoinput' && d.deviceId && !/front|user/i.test(d.label)).map(d => d.deviceId); if (off) return
+      setAll(l); setCan({ light: !!c.torch, point: !!c.focusMode?.includes('single-shot') || !!c.pointsOfInterest }); setReady(true)
+    } catch (e) { if (off) return; const n = (e as Error).name; fail(n === 'NotAllowedError' ? 'Camera access was not allowed. Allow it for this site in Chrome, or use Upload image.' : n === 'NotFoundError' ? 'No camera was found. Use Upload image.' : 'The camera could not start. Close other camera apps, or use Upload image.') } })()
+    return () => { off = true; track.current = null; s?.getTracks().forEach(t => t.stop()) }
+  }, [awake, id])
+  // the whole frame stays in sight, also after turning the phone
+  useEffect(() => { const f = () => requestAnimationFrame(() => video.current?.parentElement?.scrollIntoView({ block: innerHeight < 500 ? 'start' : 'center' })); if (ready) f(); addEventListener('resize', f); return () => removeEventListener('resize', f) }, [ready])
+  useEffect(() => { if (!at) return; const t = setTimeout(() => { setAt(null); void track.current?.applyConstraints({ advanced: [{ focusMode: 'continuous' } as any] }).catch(() => {}) }, 2500); return () => clearTimeout(t) }, [at])
+  // exactly the part of the picture that the preview shows, whichever way the phone is held
+  const snap = () => { const v = video.current!, b = v.getBoundingClientRect(), W = v.videoWidth, H = v.videoHeight; if (!W || !H) return; setReady(false); const k = Math.max(b.width / W, b.height / H), w = Math.min(W, Math.round(b.width / k)), h = Math.min(H, Math.round(b.height / k)), c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d')!.drawImage(v, (W - w) / 2, (H - h) / 2, w, h, 0, 0, w, h); c.toBlob(x => x ? shot(x) : setReady(true), 'image/jpeg', .95) }
+  const focus = (e: { clientX: number; clientY: number }) => { if (!can.point || !ready) return; const b = video.current!.getBoundingClientRect(), x = (e.clientX - b.left) / b.width, y = (e.clientY - b.top) / b.height; setAt([x, y]); void track.current?.applyConstraints({ advanced: [{ pointsOfInterest: [{ x, y }], focusMode: 'single-shot' } as any] }).catch(() => {}) }
+  const next = () => { const now = track.current?.getSettings().deviceId ?? id, n = all[(all.indexOf(now) + 1) % all.length]; lens.set(n); setId(n) }, turn = () => { const on = !light; void track.current?.applyConstraints({ advanced: [{ torch: on } as any] }).then(() => setLight(on)).catch(() => setCan(c => ({ ...c, light: false }))) }
+  return <div className="stack camera"><div className="live"><video ref={video} playsInline muted aria-label="Camera preview" onClick={focus} /><span className="frame" aria-hidden="true" />{at && <span className="point" aria-hidden="true" style={{ left: at[0] * 100 + '%', top: at[1] * 100 + '%' }} />}
+      <div className="cambar"><span>{all.length > 1 && <button type="button" className="btn" disabled={!ready} onClick={next}>Lens</button>}</span><button type="button" className="shutter" aria-label="Capture" disabled={!ready} onClick={snap} /><span>{can.light && <button type="button" className="btn" disabled={!ready} aria-pressed={light} onClick={turn}>Light</button>}</span></div></div>
+    <p className="small muted center">Hold the phone flat above the card and fill the frame. Tilt it a little if the card shines.{can.point && ' Tap the card to focus.'}{all.length > 1 && ' If it stays blurred, try another lens.'}</p>
+    {native && <button type="button" className="btn quiet" onClick={native}>Use the phone’s camera app instead</button>}</div>
 }
 const HELP = 'Your phone’s camera did not open from this page. Take the picture with your normal Camera app, then come back and tap Upload image. To let this button work, open Android Settings, Apps, then the app you are using now (Chrome or Claude), Permissions, and allow Camera.'
 let noLive = false
@@ -34,10 +59,11 @@ type Shot = { photo: Photo; file: Blob; from: 'camera' | 'library' }
 /** Opens the camera or the gallery, then hands back a compressed photo together with the original. */
 export function usePhoto(done: (s: Shot) => void) {
   const cam = useRef<HTMLInputElement>(null), lib = useRef<HTMLInputElement>(null), [live, setLive] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const read = async (file: Blob, from: Shot['from']) => { setLive(false); setBusy(true); setError(''); try { done({ photo: await makePhoto(file, ''), file, from }) } catch { setError('This photo could not be read. Try another one.') } setBusy(false) }
+  const read = async (file: Blob, from: Shot['from']) => { setLive(false); setBusy(true); setError(''); try { done({ photo: await makePhoto(file, ''), file, from }) } catch (e) { setError((e as Error).message === 'PHOTO_HEIF' ? 'This photo is in HEIF format, which Chrome cannot open. Take it here instead, or turn off HEIF in the settings of your Camera app.' : 'This photo could not be read. Try another one. If it was taken at 200 MP, a smaller setting may help.') } setBusy(false) }
+  const app = () => { const i = cam.current; if (i) { watchCamera(i, () => setError(HELP)); i.click() } }
   const on = (from: Shot['from']) => (e: { target: HTMLInputElement }) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void read(f, from) }
-  return { busy, error, live, camera: () => { setError(''); if (!noLive && liveCamera()) return setLive(true); const i = cam.current; if (i) { watchCamera(i, () => setError(HELP)); i.click() } }, library: () => { setError(''); lib.current?.click() }, stop: () => setLive(false),
-    view: live && <Live shot={f => void read(f, 'camera')} fail={w => { noLive = true; setLive(false); setError(w + ' Tap Take photo again to try your phone’s own camera app.') }} />, inputs: <><input ref={cam} type="file" accept="image/*" capture="environment" hidden aria-label="Camera" onChange={on('camera')} /><input ref={lib} type="file" accept="image/*" hidden aria-label="Gallery" onChange={on('library')} /></> }
+  return { busy, error, live, camera: () => { setError(''); if (!noLive && liveCamera()) return setLive(true); app() }, library: () => { setError(''); lib.current?.click() }, stop: () => setLive(false),
+    view: live && <Live native={() => { setLive(false); app() }} shot={f => void read(f, 'camera')} fail={w => { noLive = true; setLive(false); setError(w + ' Tap Take photo again to try your phone’s own camera app.') }} />, inputs: <><input ref={cam} type="file" accept="image/*" capture="environment" hidden aria-label="Camera" onChange={on('camera')} /><input ref={lib} type="file" accept="image/*" hidden aria-label="Gallery" onChange={on('library')} /></> }
 }
 export const Saved = ({ p }: { p: Photo }) => <p className="small slate">{p.width} × {p.height}, {p.before && p.before > p.blob.size ? `${size(p.before)} made into ${size(p.blob.size)}` : size(p.blob.size)}</p>
 export function Shown({ p, alt = 'Your photo' }: { p: Photo; alt?: string }) { const [u, set] = useState(''); useEffect(() => { const x = URL.createObjectURL(p.blob); set(x); return () => URL.revokeObjectURL(x) }, [p]); return u ? <img className="shown" src={u} alt={alt} /> : null }

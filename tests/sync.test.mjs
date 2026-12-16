@@ -1,4 +1,4 @@
-import { chromium } from 'playwright'; import { spawn, execSync } from 'node:child_process'; import fs from 'node:fs'; import * as esbuild from 'esbuild'
+import { chromium } from './pace.mjs'; import { spawn, execSync } from 'node:child_process'; import fs from 'node:fs'; import * as esbuild from 'esbuild'
 const PORT = 8787, base = `http://localhost:${PORT}`
 execSync('bash tests/fresh-db.sh app', { stdio: 'inherit' }); fs.rmSync('/tmp/sync', { recursive: true, force: true }); fs.mkdirSync('/tmp/sync/dist', { recursive: true })
 await esbuild.build({ stdin: { contents: `import * as a from './src/lib/auth';import * as s from './src/lib/sync';import * as i from './src/lib/idb';window.T={...a,...s,...i}`, resolveDir: '.', loader: 'ts' }, bundle: true, outfile: '/tmp/sync/dist/t.js', format: 'iife' })

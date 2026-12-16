@@ -1,5 +1,5 @@
 // Bulk import with invented lists, saved by real Excel, Word and PDF writers (tests/files/make.py). Browser profiles of its own.
-import { chromium, devices } from 'playwright'; import http from 'node:http'; import fs from 'node:fs'; import JSZip from 'jszip'
+import { chromium, devices } from './pace.mjs'; import http from 'node:http'; import fs from 'node:fs'; import JSZip from 'jszip'
 fs.mkdirSync('/tmp/shots', { recursive: true }); for (const d of ['a', 'b', 'c']) fs.rmSync('/tmp/import-' + d, { recursive: true, force: true })
 http.createServer((q, r) => { const f = 'phone/' + (q.url.split('?')[0].slice(1) || 'index.html'); if (!fs.existsSync(f)) { r.statusCode = 404; return r.end() } r.setHeader('content-type', f.endsWith('js') ? 'text/javascript' : f.endsWith('json') ? 'application/json' : 'text/html'); r.end(fs.readFileSync(f)) }).listen(8816)
 let n = 0, c, p; const errors = [], base = 'http://localhost:8816/', ok = async (x, t) => { if (!await x) { console.log('FAIL  ' + t); await p.screenshot({ path: '/tmp/shots/i-fail.png', fullPage: true }); process.exit(1) } n++; console.log('pass  ' + t) }

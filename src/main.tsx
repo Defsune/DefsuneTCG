@@ -35,6 +35,8 @@ import { CardReport, Research, RunPage, Sources } from './screens/research'
 import { keepPictures, startSite } from './lib/pictures'
 import { useItems } from './screens/parts'
 import { startCopy } from './lib/copy'
+import { startTouch } from './lib/touch'
+import { Device } from './screens/device'
 
 function Screen({ route, email, signedOut }: { route: string; email: string; signedOut: () => void }) {
   const rest = route.slice(route.indexOf('-') + 1), page = PAGES.find(p => p.id === route)
@@ -59,7 +61,7 @@ function Screen({ route, email, signedOut }: { route: string; email: string; sig
     case 'portfolio': return <Portfolio />; case 'prices': return <Prices />; case 'prices-status': return <PriceStatus />; case 'watchlist': return <Watchlist />; case 'alerts': return <Alerts />; case 'reconcile': return <Reconcile />; case 'reconcile-reports': return <ReconcileReports />; case 'cash': return <CashTracker />; case 'finance': return <Finance />; case 'finance-review': return <Review />; case 'expenses': return <Expenses />; case 'income': return <IncomeList />; case 'contacts': return <Contacts />; case 'opening-stock': return <OpeningStock />; case 'tax-settings': return <TaxSettings />; case 'invoices': return <Invoices />; case 'accountant': return <Accountant />; case 'bulk': return <BulkCreator />; case 'bulk-select': return <BulkSelect />; case 'lot-select': return <LotSelect />; case 'lot-builder': return <LotBuilder />; case 'bulk-edit': return <BulkEdit />; case 'listings': return <Listings />; case 'listing-new': return <NewListing />; case 'listing-markets': return <Marketplaces />
     case 'purchases': return <Purchases />; case 'trades': return <History key="t" only="trade" />; case 'history': return <History key="h" />; case 'expense-new': return <NewExpense />; case 'calculator': return <Calculator />
     case 'add-card': return <AddCard />; case 'purchase-new': return <NewPurchase own={false} />; case 'purchase-own': return <NewPurchase own />; case 'trade-new': return <NewTrade />; case 'open-new': return <NewOpening />
-    case 'settings': return PREVIEW ? <PhoneSettings /> : <Settings email={email} signedOut={signedOut} />; case 'sync': return PREVIEW ? <NoSync /> : <SyncCentre />; case 'backups': return PREVIEW ? <Backups /> : <Backup />; case 'design': return <Design />; case 'more': return <More />
+    case 'settings': return PREVIEW ? <PhoneSettings /> : <Settings email={email} signedOut={signedOut} />; case 'sync': return PREVIEW ? <NoSync /> : <SyncCentre />; case 'backups': return PREVIEW ? <Backups /> : <Backup />; case 'device': return <Device />; case 'design': return <Design />; case 'more': return <More />
   }
   return page ? <Coming page={page} group={GROUPS.find(g => g.pages.includes(page))!.name} /> : <div className="empty"><h1>Page not found</h1><a className="btn primary" href={to('home')}>Open Home</a></div>
 }
@@ -102,6 +104,7 @@ function Phone() {
   if (state === 'broken') return <main className="entry"><div><img className="logo" src={LOGO} alt="DEFSUNETCG" /><div className="empty"><h1 style={{ fontSize: 26 }}>Your records could not be opened</h1><p>They are still stored on this phone and nothing was deleted. Don’t clear Chrome’s data. Close the app and open it again first. If this message stays, tell Claude.</p><button className="btn primary" onClick={() => location.reload()}>Try again</button></div></div></main>
   return state === 'welcome' ? <Welcome open={() => set('open')} /> : <><Pictures /><PriceWatcher /><Shell email="" signedOut={() => {}} /></>
 }
+startTouch()
 createRoot(document.getElementById('root')!).render(<Guard>{PREVIEW ? <Phone /> : <App />}</Guard>)
 startSite()
 if (!PREVIEW) void startInstall().catch(() => {})

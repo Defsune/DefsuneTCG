@@ -1,5 +1,5 @@
 // Walks through selling, calculating and correcting in the test version, on a phone-sized screen
-import { chromium } from 'playwright'; import fs from 'node:fs'; import path from 'node:path'; fs.mkdirSync('/tmp/shots', { recursive: true })
+import { chromium } from './pace.mjs'; import fs from 'node:fs'; import path from 'node:path'; fs.mkdirSync('/tmp/shots', { recursive: true })
 const b = await chromium.launch(), c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(String(e)))
 const U = 'file://' + path.resolve('preview.html') + '#view-', ok = (x, t) => { console.log((x ? 'pass  ' : 'FAIL  ') + t); if (!x) process.exitCode = 1 }, shot = (n, f = true) => p.screenshot({ path: `/tmp/shots/f-${n}.png`, fullPage: f }), txt = () => p.locator('main').innerText(), over = async n => { const o = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); ok(o <= 0, n + ' fits the phone') }
 await p.goto(U + 'home'); await p.getByRole('button', { name: 'Try with test data' }).click(); await p.getByText('Collection value').first().waitFor(); const roi = async () => (await txt()).match(/Realised profit\n+([^\n]+)/)[1], before = await roi()

@@ -1,5 +1,5 @@
 // Inventory Reconciliation on the phone, with invented cards of three TCGs: buy, sell part of a lot, historical costs, filters, reports, backup.
-import { chromium, devices } from 'playwright'; import http from 'node:http'; import fs from 'node:fs'; import JSZip from 'jszip'; import sharp from 'sharp'; import { execFileSync as run } from 'node:child_process'
+import { chromium, devices } from './pace.mjs'; import http from 'node:http'; import fs from 'node:fs'; import JSZip from 'jszip'; import sharp from 'sharp'; import { execFileSync as run } from 'node:child_process'
 let n = 0; const ok = (c, t, x) => { if (!c) { console.log('FAIL  ' + t, x ?? ''); process.exit(1) } n++; console.log('pass  ' + t) }, errors = []
 fs.mkdirSync('/tmp/shots', { recursive: true }); fs.mkdirSync('/tmp/rec', { recursive: true }); for (const d of ['a', 'b']) fs.rmSync('/tmp/rec-' + d, { recursive: true, force: true })
 http.createServer((q, r) => { const f = 'phone/' + (q.url.split('?')[0].slice(1) || 'index.html'); if (!fs.existsSync(f)) { r.statusCode = 404; return r.end() } r.setHeader('content-type', f.endsWith('js') ? 'text/javascript' : f.endsWith('json') ? 'application/json' : 'text/html'); r.end(fs.readFileSync(f)) }).listen(8829)

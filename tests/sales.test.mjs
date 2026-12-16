@@ -1,5 +1,5 @@
 // Selling with invented sample cards, in browser profiles of its own. Nothing here touches a real collection.
-import { chromium, devices } from 'playwright'; import http from 'node:http'; import fs from 'node:fs'; import JSZip from 'jszip'
+import { chromium, devices } from './pace.mjs'; import http from 'node:http'; import fs from 'node:fs'; import JSZip from 'jszip'
 fs.mkdirSync('/tmp/shots', { recursive: true }); for (const d of ['a', 'b']) fs.rmSync('/tmp/sell-' + d, { recursive: true, force: true })
 http.createServer((q, r) => { const j = q.url.startsWith('/cards.json'); r.setHeader('content-type', j ? 'application/json' : 'text/html'); r.end(fs.readFileSync(j ? 'phone/cards.json' : 'phone/index.html')) }).listen(8812)
 let n = 0; const errors = [], base = 'http://localhost:8812/', ok = (c, t) => { if (!c) { console.log('FAIL  ' + t); process.exit(1) } n++; console.log('pass  ' + t) }

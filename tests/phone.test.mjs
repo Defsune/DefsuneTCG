@@ -1,5 +1,5 @@
 // The phone version from start to finish, on an Android-sized screen, with real browser storage.
-import { chromium, devices } from 'playwright'; import http from 'node:http'; import fs from 'node:fs'; import JSZip from 'jszip'; import sharp from 'sharp'; import { execSync } from 'node:child_process'
+import { chromium, devices } from './pace.mjs'; import http from 'node:http'; import fs from 'node:fs'; import JSZip from 'jszip'; import sharp from 'sharp'; import { execSync } from 'node:child_process'
 fs.mkdirSync('/tmp/shots', { recursive: true }); const PROFILE = '/tmp/phone-profile'; for (const d of [PROFILE, PROFILE + '2']) fs.rmSync(d, { recursive: true, force: true })
 const srv = http.createServer((q, r) => { const j = q.url.startsWith('/cards.json'); r.setHeader('content-type', j ? 'application/json' : 'text/html'); r.end(fs.readFileSync(j ? 'phone/cards.json' : 'phone/index.html')) }).listen(8795), base = 'http://localhost:8795/'
 let n = 0; const ok = (c, t) => { if (!c) { console.log('FAIL  ' + t); process.exit(1) } n++; console.log('pass  ' + t) }, errors = []

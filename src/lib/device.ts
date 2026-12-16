@@ -56,9 +56,20 @@ export const sha256 = async (d: string | ArrayBuffer) => hex(await crypto.subtle
 
 async function scaled(src: ImageBitmap, max: number) { const k = Math.min(1, max / Math.max(src.width, src.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(src.width * k)); c.height = Math.max(1, Math.round(src.height * k)); c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height); return c }
 const jpeg = (c: HTMLCanvasElement, q: number) => new Promise<Blob>((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('PHOTO_NOT_READ')), 'image/jpeg', q))
+/** Width and height written in a JPEG, read without unpacking it. */
+async function jpegSize(f: Blob): Promise<[number, number] | null> {
+  const d = new DataView(await f.slice(0, 262144).arrayBuffer()); if (d.byteLength < 4 || d.getUint16(0) !== 0xFFD8) return null
+  for (let o = 2; o + 9 < d.byteLength;) { if (d.getUint8(o) !== 0xFF) return null; const m = d.getUint8(o + 1); if (m === 0xFF) { o++; continue } if (m >= 0xC0 && m <= 0xCF && ![0xC4, 0xC8, 0xCC].includes(m)) return [d.getUint16(o + 7), d.getUint16(o + 5)]; o += 2 + d.getUint16(o + 2) } return null
+}
+/** Opens a photo at about the size that is needed. A 200-megapixel photo would fill a gigabyte of memory, so a large JPEG is unpacked small from the start where Chrome can do that. */
+export async function openPhoto(file: Blob, want: number): Promise<ImageBitmap> {
+  const D = (globalThis as any).ImageDecoder, s = D && await jpegSize(file).catch(() => null), long = s ? Math.max(...s) : 0
+  if (s && long > want * 1.2) try { const n = Math.min(8, Math.max(1, Math.ceil(8 * want / long))), d = new D({ type: 'image/jpeg', data: await file.arrayBuffer(), desiredWidth: Math.ceil(s[0] * n / 8), desiredHeight: Math.ceil(s[1] * n / 8) }), { image } = await d.decode(), c = document.createElement('canvas'); c.width = image.displayWidth; c.height = image.displayHeight; c.getContext('2d')!.drawImage(image, 0, 0); image.close(); d.close(); return await createImageBitmap(c) } catch { /* the ordinary way below */ }
+  try { return await createImageBitmap(file) } catch { throw new Error(/^ftyp(hei|hev|mif|msf)/.test(new TextDecoder('latin1').decode(await file.slice(4, 11).arrayBuffer().catch(() => new ArrayBuffer(0)))) ? 'PHOTO_HEIF' : 'PHOTO_NOT_READ') }
+}
 /** Shrinks a photo for storage (about 200 to 400 kB) and makes its small preview. Location data in the original is not kept. */
 export async function makePhoto(file: Blob, item_id: string): Promise<Photo> {
-  let img: ImageBitmap; try { img = await createImageBitmap(file) } catch { throw new Error('PHOTO_NOT_READ') }
+  const img = await openPhoto(file, 1600)
   const big = await scaled(img, 1600), small = await scaled(img, 260); let blob = await jpeg(big, .84); if (blob.size > 600_000) blob = await jpeg(big, .72); img.close()
   return { id: crypto.randomUUID(), item_id, sha256: await sha256(await blob.arrayBuffer()), width: big.width, height: big.height, blob, thumb: small.toDataURL('image/jpeg', .72), before: file.size }
 }
@@ -71,7 +82,7 @@ export async function makeReceipt(file: Blob, name = ''): Promise<Photo> {
   return { id: crypto.randomUUID(), item_id: '', sha256: await sha256(raw), width: 0, height: 0, blob: new Blob([raw], { type: 'application/pdf' }), thumb: '', type: 'application/pdf', name }
 }
 /** Two views for reading a card: the whole photo, and its lower part larger, where the small number is printed. */
-export async function readingViews(file: Blob): Promise<Blob[]> { const img = await createImageBitmap(file), whole = await scaled(img, 1500), h = Math.round(img.height * .34), low = await createImageBitmap(img, 0, img.height - h, img.width, h), strip = await scaled(low, 1500); img.close(); low.close(); return [await jpeg(whole, .88), await jpeg(strip, .9)] }
+export async function readingViews(file: Blob): Promise<Blob[]> { const img = await openPhoto(file, 3000), whole = await scaled(img, 1500), h = Math.round(img.height * .34), low = await createImageBitmap(img, 0, img.height - h, img.width, h), strip = await scaled(low, 1500); img.close(); low.close(); return [await jpeg(whole, .88), await jpeg(strip, .9)] }
 
 /** Checks that a download really is a picture, keeps it compact, and makes its small version. */
 export async function makePicture(key: string, download: Blob): Promise<Picture> {

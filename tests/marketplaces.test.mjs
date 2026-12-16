@@ -1,5 +1,5 @@
 // Marketplace rules, lots, fees, hashtags and the publishing steps. Invented cards and prices. No marketplace is contacted.
-import { chromium, devices } from 'playwright'; import http from 'node:http'; import fs from 'node:fs'; import sharp from 'sharp'; import JSZip from 'jszip'; import { buildSync } from 'esbuild'
+import { chromium, devices } from './pace.mjs'; import http from 'node:http'; import fs from 'node:fs'; import sharp from 'sharp'; import JSZip from 'jszip'; import { buildSync } from 'esbuild'
 let n = 0; const ok = (c, t) => { if (!c) { console.log('FAIL  ' + t); process.exit(1) } n++; console.log('pass  ' + t) }
 fs.mkdirSync('/tmp/shots', { recursive: true }); for (const d of ['a', 'b']) fs.rmSync('/tmp/mkt-' + d, { recursive: true, force: true })
 buildSync({ entryPoints: ['src/lib/listings.ts'], bundle: true, format: 'esm', outfile: '/tmp/mkt/listings.mjs', logLevel: 'error' }); const L = await import('/tmp/mkt/listings.mjs')

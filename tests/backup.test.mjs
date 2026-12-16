@@ -1,4 +1,4 @@
-import { chromium } from 'playwright'; import { spawn, execSync, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import crypto from 'node:crypto'; import * as esbuild from 'esbuild'; import sharp from 'sharp'; import JSZip from 'jszip'
+import { chromium } from './pace.mjs'; import { spawn, execSync, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import crypto from 'node:crypto'; import * as esbuild from 'esbuild'; import sharp from 'sharp'; import JSZip from 'jszip'
 const env = { ...process.env, PGHOST: '/tmp/pg', PGPORT: '5544', PGUSER: 'postgres' }, sh = c => execSync(c, { env, maxBuffer: 1e9 }).toString().trim(), one = (d, s) => spawnSync('psql', ['-d', d, '-qtAX', '-v', 'ON_ERROR_STOP=1'], { input: s, env, encoding: 'utf8', maxBuffer: 1e9 }).stdout.trim()
 let n = 0; const ok = (c, t) => { if (!c) { console.log('FAIL  ' + t); process.exit(1) } n++; console.log('pass  ' + t) }
 fs.rmSync('/tmp/bk', { recursive: true, force: true }); fs.mkdirSync('/tmp/bk/dist', { recursive: true }); fs.rmSync('/tmp/photos-full', { recursive: true, force: true }); fs.rmSync('/tmp/photos-restored', { recursive: true, force: true })

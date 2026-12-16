@@ -1,4 +1,4 @@
-import { chromium, devices } from 'playwright'; import { spawn, execSync } from 'node:child_process'; import fs from 'node:fs'
+import { chromium, devices } from './pace.mjs'; import { spawn, execSync } from 'node:child_process'; import fs from 'node:fs'
 const env = { ...process.env, PGHOST: '/tmp/pg', PGPORT: '5544', PGUSER: 'postgres' }, PORT = 8790, base = `http://localhost:${PORT}`; execSync('bash tests/fresh-db.sh app', { env, stdio: 'inherit' })
 const start = () => new Promise(r => { const s = spawn('node', ['tests/server.mjs'], { env: { ...env, DB: 'app', PORT, DIST: 'dist' }, stdio: ['ignore', 'pipe', 'inherit'] }); s.stdout.once('data', () => r(s)) }); let srv = await start()
 const ctl = b => fetch(base + '/__control', { method: 'POST', body: JSON.stringify(b) }), code = async () => (await (await fetch(base + '/__code')).json()).code

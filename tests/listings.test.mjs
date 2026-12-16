@@ -1,5 +1,5 @@
 // Listing Assistant with invented sample cards, in browser profiles of its own. No marketplace is contacted.
-import { chromium, devices } from 'playwright'; import http from 'node:http'; import fs from 'node:fs'; import sharp from 'sharp'; import JSZip from 'jszip'
+import { chromium, devices } from './pace.mjs'; import http from 'node:http'; import fs from 'node:fs'; import sharp from 'sharp'; import JSZip from 'jszip'
 fs.mkdirSync('/tmp/shots', { recursive: true }); for (const d of ['a', 'b']) fs.rmSync('/tmp/list-' + d, { recursive: true, force: true })
 http.createServer((q, r) => { const j = q.url.startsWith('/cards.json'); r.setHeader('content-type', j ? 'application/json' : 'text/html'); r.end(fs.readFileSync(j ? 'phone/cards.json' : 'phone/index.html')) }).listen(8813)
 let n = 0; const errors = [], outside = new Set(), base = 'http://localhost:8813/', ok = (c, t) => { if (!c) { console.log('FAIL  ' + t); process.exit(1) } n++; console.log('pass  ' + t) }

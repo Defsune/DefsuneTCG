@@ -1,5 +1,5 @@
 // Inventory, from the request of 15 December 2026, section 9: every step on an Android-sized screen with real storage.
-import { chromium, devices } from 'playwright'; import http from 'node:http'; import fs from 'node:fs'; import sharp from 'sharp'
+import { chromium, devices } from './pace.mjs'; import http from 'node:http'; import fs from 'node:fs'; import sharp from 'sharp'
 fs.mkdirSync('/tmp/shots', { recursive: true }); const PROFILE = '/tmp/inv-profile'; fs.rmSync(PROFILE, { recursive: true, force: true })
 const srv = http.createServer((q, r) => { const j = q.url.startsWith('/cards.json'); r.setHeader('content-type', j ? 'application/json' : 'text/html'); r.end(fs.readFileSync(j ? 'phone/cards.json' : 'phone/index.html')) }).listen(8796), base = 'http://localhost:8796/'
 let n = 0; const errors = [], ok = (c, t) => { if (!c) { console.log('FAIL  ' + t); process.exit(1) } n++; console.log('pass  ' + t) }

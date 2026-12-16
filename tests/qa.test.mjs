@@ -1,5 +1,5 @@
 // The whole app as it is published, on phone-sized screens: every screen, offline, protected backups, a full phone, and installing.
-import { chromium, devices } from 'playwright'; import http from 'node:http'; import fs from 'node:fs'; import JSZip from 'jszip'; import sharp from 'sharp'
+import { chromium, devices } from './pace.mjs'; import http from 'node:http'; import fs from 'node:fs'; import JSZip from 'jszip'; import sharp from 'sharp'
 fs.mkdirSync('/tmp/shots', { recursive: true }); for (const d of ['a', 'b', 'c']) fs.rmSync('/tmp/qa-' + d, { recursive: true, force: true })
 const type = { html: 'text/html', js: 'text/javascript', json: 'application/json', png: 'image/png', webmanifest: 'application/manifest+json' }; let up = true, n = 0, c, p, at = ''; const errors = [], outside = []
 http.createServer((q, r) => { if (!up) return q.socket.destroy(); const f = 'site/' + (q.url.split('?')[0].replace(/^\/app\//, '') || 'index.html'); if (!fs.existsSync(f)) { r.statusCode = 404; return r.end() } r.setHeader('content-type', type[f.split('.').pop()] ?? 'text/plain'); r.end(fs.readFileSync(f)) }).listen(8881)

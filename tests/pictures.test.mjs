@@ -1,7 +1,7 @@
 // Official card pictures at the app's own address. The picture server is imitated: each test picture shows the address that was asked for.
 // The only change made to the app here is the name of the picture server.
 // This checks addresses, storage and offline use. The real TCGdex pictures are checked separately, by opening the same addresses.
-import { chromium, devices } from 'playwright'; import http from 'node:http'; import fs from 'node:fs'; import sharp from 'sharp'; import JSZip from 'jszip'; 
+import { chromium, devices } from './pace.mjs'; import http from 'node:http'; import fs from 'node:fs'; import sharp from 'sharp'; import JSZip from 'jszip'; 
 fs.mkdirSync('/tmp/shots', { recursive: true }); fs.rmSync('/tmp/pic-a', { recursive: true, force: true })
 let up = true; const asked = [], type = { html: 'text/html', js: 'text/javascript', json: 'application/json', png: 'image/png', webmanifest: 'application/manifest+json', txt: 'text/plain' }
 http.createServer((q, r) => { if (!up) return q.socket.destroy(); let f = q.url.split('?')[0].replace(/^\/app\//, ''); f = 'site/' + (f || 'index.html'); if (!fs.existsSync(f)) { r.statusCode = 404; return r.end() } r.setHeader('content-type', type[f.split('.').pop()] ?? 'text/plain'); if (!/index\.html$|sw\.js$/.test(f)) return r.end(fs.readFileSync(f)); r.end(fs.readFileSync(f, 'utf8').replace(/'sha256-[^']+'/, "'unsafe-inline'").replaceAll("u.hostname === 'assets.tcgdex.net'", "u.port === '8802'").replaceAll('https://assets.tcgdex.net', 'http://localhost:8802').replaceAll('https://api.tcgdex.net', 'http://localhost:8802/api').replaceAll('https://tcgplayer-cdn.tcgplayer.com', 'http://localhost:8802/shop').replaceAll('https://static.dotgg.gg', 'http://localhost:8802/dotgg')) }).listen(8801)

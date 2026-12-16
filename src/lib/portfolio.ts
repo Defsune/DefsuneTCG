@@ -34,7 +34,7 @@ export function series(b: Book, key: string): Point[] {
   const [version, track, label] = readKey(key)
   if (track === 'raw') return pricesOf(b, version).filter(p => p.trend != null).map(p => ({ id: p.id as string, on: p.updated_at.slice(0, 10) as string, at: p.created_at as string, cents: p.trend as number, n: 0 })).sort((x, y) => x.at < y.at ? -1 : x.at > y.at ? 1 : 0)
   const all = evidence(b, version, track).filter(e => e.kind === 'sale').sort((x, y) => x.created_at < y.created_at ? -1 : 1), out: Point[] = []
-  all.forEach((e, i) => { const r = estimate(all.slice(0, i + 1), track, label, e.created_at.slice(0, 10)); if (r.cents != null) out.push({ id: e.id, on: e.created_at.slice(0, 10), at: e.created_at, cents: r.cents, n: r.sales.length }) }); return out
+  all.forEach((e, i) => { const r = estimate(all.slice(0, i + 1), track, label, new Date(e.created_at).toLocaleDateString('sv')); if (r.cents != null) out.push({ id: e.id, on: e.created_at.slice(0, 10), at: e.created_at, cents: r.cents, n: r.sales.length }) }); return out
 }
 /** The line as it would have stood on past days, for charts and changes: for graded cards from the day of each sale, not the day you wrote it down. */
 export function history(b: Book, key: string): Point[] {

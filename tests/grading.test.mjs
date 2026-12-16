@@ -1,5 +1,5 @@
 // Grading Manager with invented sample cards, in browser profiles of its own.
-import { chromium, devices } from 'playwright'; import http from 'node:http'; import fs from 'node:fs'; import sharp from 'sharp'; import JSZip from 'jszip'
+import { chromium, devices } from './pace.mjs'; import http from 'node:http'; import fs from 'node:fs'; import sharp from 'sharp'; import JSZip from 'jszip'
 fs.mkdirSync('/tmp/shots', { recursive: true }); for (const d of ['a', 'b']) fs.rmSync('/tmp/grade-' + d, { recursive: true, force: true })
 http.createServer((q, r) => { const j = q.url.startsWith('/cards.json'); r.setHeader('content-type', j ? 'application/json' : 'text/html'); r.end(fs.readFileSync(j ? 'phone/cards.json' : 'phone/index.html')) }).listen(8814)
 let n = 0; const errors = [], base = 'http://localhost:8814/'; let c, p; const ok = async (x, t) => { if (!x) { console.log('FAIL  ' + t); await p.screenshot({ path: '/tmp/shots/g-fail.png', fullPage: true }); process.exit(1) } n++; console.log('pass  ' + t) }
