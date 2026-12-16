@@ -275,7 +275,7 @@ export class Book {
     const zero = { fee: 0, extra: 0, shipping: 0, insurance: 0, other: 0 }, reason = 'Import undone'
     const stock = (id: string) => {
       if (this.reversalOf(id)) return; if (this.by('transaction_corrections', 'original_transaction_id', id).length) stop('HAS_LATER_RECORDS')
-      for (const l of this.by('transaction_lines', 'transaction_id', id)) { const it = l.item_id; if (this.by('photos', 'item_id', it).some(x => !x.deleted_at) || this.by('listings', 'item_id', it).some(x => !x.deleted_at) || this.by('grading_entries', 'item_id', it).some(x => !x.removed_at && !this.get('grading_submissions', x.submission_id)!.deleted_at)) stop('HAS_LATER_RECORDS') }
+      for (const l of this.by('transaction_lines', 'transaction_id', id)) { const it = l.item_id; if (this.by('photos', 'item_id', it).some(x => !x.deleted_at) || this.listingsOf(it).length || this.by('grading_entries', 'item_id', it).some(x => !x.removed_at && !this.get('grading_submissions', x.submission_id)!.deleted_at)) stop('HAS_LATER_RECORDS') }
       if (this.by('receipts', 'transaction_id', id).some(x => !x.deleted_at)) stop('HAS_LATER_RECORDS')
       this.correct({ id: `${p.id}-${id}`, original_transaction_id: id, occurred_on: this.get('transactions', id)!.occurred_on, correction_type: 'reversal', reason })   // same day, so every month is as it was before the import
     }
@@ -300,11 +300,14 @@ export class Book {
     this.add('card_lots', { id: p.id, name: p.name, percent: p.percent, discount_cents: p.discount_cents ?? 0, notes: p.notes ?? null, priced_at: p.priced_at, version: 1, deleted_at: null })
     for (const x of p.items) { if (!this.get('inventory_items', x.item_id)) stop('ITEM_NOT_FOUND'); this.add('card_lot_items', { id: x.id, lot_id: p.id, item_id: x.item_id, market_value_cents: x.market_value_cents ?? null }) }
   }
-  private create(p: any) { const v = { ...p.values }; if (v.item_id && !this.get('inventory_items', v.item_id)) stop('ITEM_NOT_FOUND'); if (p.table === 'listings') { if (!v.item_id) stop('ITEM_NOT_FOUND'); if (!HELD.includes(this.get('inventory_items', v.item_id)!.status)) stop('ITEM_ALREADY_LEFT'); const another = v.another; delete v.another; if (!another && this.by('listings', 'item_id', v.item_id).some(l => !l.deleted_at && l.status !== 'ended' && l.marketplace === v.marketplace)) stop('LISTING_EXISTS') } if (p.table === 'receipts' && !this.get('transactions', v.transaction_id)) stop('TRANSACTION_NOT_FOUND'); if (['item_valuations', 'price_points'].includes(p.table)) v.eur_cents = toCents(v.amount_minor, v.currency_code, v.eur_per_unit); this.add(p.table, v) }
+  /** Every listing that holds this exact copy, on its own or inside a lot. */
+  listingsOf(item: string): Row[] { return this.all('listings').filter(l => !l.deleted_at && (l.item_id === item || (!!l.item_ids && l.item_ids.split(',').includes(item)))) }
+  private create(p: any) { const v = { ...p.values }; if (v.item_id && !this.get('inventory_items', v.item_id)) stop('ITEM_NOT_FOUND'); if (p.table === 'listings') { if (!v.item_id) stop('ITEM_NOT_FOUND'); const ids: string[] = v.item_ids ? v.item_ids.split(',') : [v.item_id], another = v.another; delete v.another; if (ids[0] !== v.item_id || new Set(ids).size !== ids.length) stop('ITEM_NOT_FOUND'); for (const id of ids) { const it = this.get('inventory_items', id) ?? stop('ITEM_NOT_FOUND'); if (!HELD.includes(it.status)) stop('ITEM_ALREADY_LEFT'); if (!another && this.listingsOf(id).some(l => l.status !== 'ended' && l.marketplace === v.marketplace)) stop('LISTING_EXISTS') } } if (p.table === 'receipts' && !this.get('transactions', v.transaction_id)) stop('TRANSACTION_NOT_FOUND'); if (['item_valuations', 'price_points'].includes(p.table)) v.eur_cents = toCents(v.amount_minor, v.currency_code, v.eur_per_unit); this.add(p.table, v) }
   private edit(p: any) {
     const r = this.get(p.table, p.key) ?? stop('RECORD_NOT_FOUND'), ok: Row = {}
     for (const [k, v] of Object.entries(p.changes)) if (r[k] !== v && (r[k] ?? null) === (p.base?.[k] ?? null)) ok[k] = v
-    if (p.table === 'listings' && ('item_id' in ok || 'marketplace' in ok)) stop('LISTING_IS_FIXED')   // a listing always belongs to the same copy and marketplace
+    if (p.table === 'listings' && ('item_id' in ok || 'item_ids' in ok || 'marketplace' in ok)) stop('LISTING_IS_FIXED')
+    if (p.table === 'listings' && r.status === 'ended' && ok.status && (r.item_ids ? r.item_ids.split(',') : [r.item_id]).some((x: string) => this.listingsOf(x).some(l => l.id !== r.id && l.status !== 'ended' && l.marketplace === r.marketplace))) stop('LISTING_EXISTS')   // a listing always belongs to the same copy and marketplace
     if (p.table === 'inventory_items' && 'status' in ok && !(HELD.includes(ok.status) && HELD.includes(r.status))) stop('STATUS_NEEDS_A_TRANSACTION')
     if (p.table === 'inventory_items' && 'status' in ok && this.grading(p.key)) stop('ITEM_AT_GRADING')
     if (Object.keys(ok).length) this.change(p.table, p.key, ok)

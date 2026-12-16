@@ -14,7 +14,7 @@ import { NewSale, QuickSell, Sell } from './screens/sell'
 import { Calculator } from './screens/calculator'
 import { History, NewExpense, TxPage } from './screens/history'
 import { Backup, Design, More, Settings, SyncCentre, SyncPill } from './screens/system'
-import { ListingPage, Listings, NewListing } from './screens/listings'
+import { ListingPage, Listings, Marketplaces, NewListing } from './screens/listings'
 import { CorrectCosts, GradedCards, GradedEdit, GradedNew, ReturnPage, SubmissionForm, SubmissionPage, Submissions } from './screens/grading'
 import { Import, ImportHistory, ImportResult } from './screens/import'
 import { SalesHistory } from './screens/sales'
@@ -34,7 +34,7 @@ function Screen({ route, email, signedOut }: { route: string; email: string; sig
   const rest = route.slice(route.indexOf('-') + 1), page = PAGES.find(p => p.id === route)
   if (route.startsWith('item-')) return <ItemPage key={rest} id={rest} />
   if (route.startsWith('tx-')) return <TxPage key={rest} id={rest} />
-  if (route.startsWith('listing-') && route !== 'listing-new') return <ListingPage key={rest} id={rest} />
+  if (route.startsWith('listing-') && !['listing-new', 'listing-markets'].includes(route)) return <ListingPage key={rest} id={rest} />
   if (route.startsWith('import-') && !['import-quick', 'import-history'].includes(route)) return <ImportResult key={rest} id={rest} />
   if (route === 'grading-new') return <SubmissionForm key="new" />
   for (const [k, S] of [['grading-edit-', SubmissionForm], ['grading-return-', ReturnPage], ['grading-costs-', CorrectCosts], ['graded-edit-', GradedEdit], ['grading-', SubmissionPage]] as const) if (route.startsWith(k)) return <S key={route} id={route.slice(k.length)} />
@@ -48,7 +48,7 @@ function Screen({ route, email, signedOut }: { route: string; email: string; sig
     case 'sell': return <Sell />; case 'sell-new': return <NewSale />; case 'sell-quick': return <QuickSell />; case 'sell-select': return <Inventory key="choose" choose />; case 'sell-calculator': return <Calculator sale />; case 'sell-history': return <SalesHistory />
     case 'graded': return <GradedCards />; case 'graded-new': return <GradedNew />; case 'grading': return <Submissions />
     case 'import': return <Import />; case 'import-quick': return <Import quick />; case 'import-history': return <ImportHistory />
-    case 'listings': return <Listings />; case 'listing-new': return <NewListing />
+    case 'listings': return <Listings />; case 'listing-new': return <NewListing />; case 'listing-markets': return <Marketplaces />
     case 'purchases': return <Purchases />; case 'trades': return <History key="t" only="trade" />; case 'history': return <History key="h" />; case 'expense-new': return <NewExpense />; case 'calculator': return <Calculator />
     case 'add-card': return <AddCard />; case 'purchase-new': return <NewPurchase own={false} />; case 'purchase-own': return <NewPurchase own />; case 'trade-new': return <NewTrade />; case 'open-new': return <NewOpening />
     case 'settings': return PREVIEW ? <PhoneSettings /> : <Settings email={email} signedOut={signedOut} />; case 'sync': return PREVIEW ? <NoSync /> : <SyncCentre />; case 'backups': return PREVIEW ? <Backups /> : <Backup />; case 'design': return <Design />; case 'more': return <More />
