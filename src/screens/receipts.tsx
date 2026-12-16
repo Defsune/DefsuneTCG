@@ -1,19 +1,22 @@
 // Receipts: a photo, a screenshot or a PDF. Attached while entering a purchase, or added to it later.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as device from '../lib/device'
 import { actAll, canKeep, currentSpace, newId, onSpace, useBook } from '../lib/store'
+import { DOCS, kindOf, type DocKind } from '../lib/accounts'
 import { saveFile } from '../lib/vault'
 import { why } from '../lib/labels'
 import { Icon, Note } from '../ui'
 import { PhotoButtons, Zoom } from './camera'
 
-const DOC = 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h6', key = () => `receipts-${currentSpace()}`
-export const receiptOp = (p: device.Photo, transaction_id: string) => ({ operation_type: 'record.create', payload: { table: 'receipts', values: { id: p.id, transaction_id, sha256: p.sha256, mime_type: p.type ?? 'image/jpeg', name: p.name || null, width: p.width, height: p.height, size_bytes: p.blob.size, deleted_at: null } } })
-/** Receipts of a purchase that is not confirmed yet. They wait on the phone too, so closing the app does not lose them. */
-let waiting: device.Photo[] | null = null; const ls = new Set<() => void>(), tell = () => ls.forEach(f => f())
-onSpace(() => { waiting = null; tell() })
-export const setWaiting = (l: device.Photo[]) => { waiting = l; void device.setMeta(key(), l.length ? l : undefined).catch(() => {}); tell() }
-export function useWaiting() { const [, set] = useState(0); useEffect(() => { const f = () => set(n => n + 1); ls.add(f); if (!waiting) void device.getMeta<device.Photo[]>(key()).then(l => { waiting ??= l ?? []; tell() }).catch(() => {}); return () => { ls.delete(f) } }, []); return waiting ?? [] }
+const DOC = 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h6'
+export const receiptOp = (p: Waiting, transaction_id: string, kind?: DocKind) => ({ operation_type: 'record.create', payload: { table: 'receipts', values: { id: p.id, transaction_id, sha256: p.sha256, mime_type: p.type ?? 'image/jpeg', name: p.name || null, width: p.width, height: p.height, size_bytes: p.blob.size, ...(kind ?? p.kind ? { doc_kind: kind ?? p.kind } : {}), deleted_at: null } } })
+/** Files of a form that is not confirmed yet. They wait on the phone too, so closing the app does not lose them. */
+export type Waiting = device.Photo & { kind?: DocKind }
+function waitingFor(scope: string) {
+  let waiting: Waiting[] | null = null; const ls = new Set<() => void>(), tell = () => ls.forEach(f => f()), key = () => `${scope}-${currentSpace()}`; onSpace(() => { waiting = null; tell() })
+  return { set: (l: Waiting[]) => { waiting = l; void device.setMeta(key(), l.length ? l : undefined).catch(() => {}); tell() }, use: () => { const [, set] = useState(0); useEffect(() => { const f = () => set(n => n + 1); ls.add(f); if (!waiting) void device.getMeta<Waiting[]>(key()).then(l => { waiting ??= l ?? []; tell() }).catch(() => {}); return () => { ls.delete(f) } }, []); return waiting ?? [] } }
+}
+const purchaseFiles = waitingFor('receipts'); export const expenseFiles = waitingFor('expense-files'); export const setWaiting = purchaseFiles.set, useWaiting = purchaseFiles.use
 
 const url = (b: Blob) => { const [u, set] = useState(''); useEffect(() => { const x = URL.createObjectURL(b); set(x); return () => URL.revokeObjectURL(x) }, [b]); return u }
 function One({ p, remove }: { p: device.Photo; remove: () => void }) {
@@ -27,10 +30,22 @@ function Add({ take }: { take: (p: device.Photo) => void }) {
   return <><PhotoButtons take={p => take({ ...p, type: 'image/jpeg', name: '' })} /><button type="button" className="btn wide" onClick={() => input.current?.click()}><Icon d={DOC} size={18} />Attach PDF</button><input ref={input} type="file" accept="application/pdf" hidden aria-label="PDF receipt" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void pdf(f) }} />{error && <Note tone="loss" title="Not attached.">{error}</Note>}</>
 }
 export function DraftReceipts() { const l = useWaiting(); return <section className="panel stack"><h2>Receipt{l.length > 0 && ` (${l.length})`}</h2>{l.length > 0 && <div className="receipts">{l.map(p => <One key={p.id} p={p} remove={() => setWaiting(l.filter(x => x.id !== p.id))} />)}</div>}{canKeep() ? <Add take={p => { if (!l.some(x => x.sha256 === p.sha256)) setWaiting([...l, p]) }} /> : <p className="muted">Receipts need browser storage.</p>}<p className="small slate">Optional. A photo, a screenshot or a PDF. You can also add it later.</p></section> }
-export function Receipts({ id }: { id: string }) {
-  const { book, version } = useBook(), [l, setL] = useState<device.Photo[]>([]), [msg, setMsg] = useState('')
-  useEffect(() => { let off = false; const live = new Set(book.by('receipts', 'transaction_id', id).filter(r => !r.deleted_at).map(r => r.id)); void device.photos(currentSpace()).then(a => { if (!off) setL(a.filter(p => live.has(p.id))) }).catch(() => {}); return () => { off = true } }, [version, id])
-  const add = async (p: device.Photo) => { if (l.some(x => x.sha256 === p.sha256)) return setMsg('This receipt is already attached.'); const f = { ...p, id: newId(), item_id: id }, e = await actAll([receiptOp(f, id)], 'Receipt added', f); setMsg(e ? why(e) : '') }
-  const remove = async (k: string) => { const e = await actAll([{ operation_type: 'record.edit', payload: { table: 'receipts', key: k, base: { deleted_at: null }, changes: { deleted_at: new Date().toISOString() } } }], 'Receipt removed'); setMsg(e ? why(e) : '') }
-  return <section className="panel stack"><h2>Receipts{l.length > 0 && ` (${l.length})`}</h2>{l.length > 0 && <div className="receipts">{l.map(p => <One key={p.id} p={p} remove={() => void remove(p.id)} />)}</div>}{canKeep() && <Add take={p => void add(p)} />}{msg && <Note tone="loss" title="Not saved.">{msg}</Note>}</section>
+const KIND_OPTIONS = Object.entries(DOCS).map(([k, [n]]) => [k, n] as const)
+const fileOf = (p: device.Photo, kind: DocKind, ref: string) => `${[ref, DOCS[kind][0].replace(/[^\w]+/g, '-')].filter(Boolean).join('-')}.${p.type === 'application/pdf' ? 'pdf' : 'jpg'}`
+function Doc({ p, kind, name, ref0, children }: { p: device.Photo; kind: DocKind; name: string; ref0: string; children?: ReactNode }) {
+  const u = url(p.blob), pdf = p.type === 'application/pdf', [msg, setMsg] = useState(''), save = async () => { const r = await saveFile(fileOf(p, kind, ref0), p.blob); setMsg(r === 'saved' ? 'Saved to Downloads' : 'Not saved') }
+  return <div className="receipt">{pdf ? <button type="button" className="pdf" onClick={() => void save()}><Icon d={DOC} size={30} /><span className="clip">{name || 'PDF'}</span><span className="small accent">Save and open</span></button> : u && <Zoom src={u} alt={DOCS[kind][0]} />}<strong className="small">{DOCS[kind][0]}</strong>{msg && <span className="small muted">{msg}</span>}<button type="button" className="btn quiet" onClick={() => void save()}>Download</button>{children}</div>
 }
+/** The documents of one record. A removed or replaced file leaves the record, but it is kept, listed and included in backups and exports. */
+export function Documents({ id, refName, first, title = 'Documents', ask }: { id: string; refName: string; first?: DocKind; title?: string; ask?: string }) {
+  const { book, version } = useBook(), [l, setL] = useState<device.Photo[]>([]), [msg, setMsg] = useState(''), [kind, setKind] = useState<DocKind>(first ?? 'receipt'), [swap, setSwap] = useState(''), [sure, setSure] = useState(''), rows = book.by('receipts', 'transaction_id', id).filter(r => !r.deleted_at), live = rows.filter(r => !r.removed_at), old = rows.filter(r => r.removed_at), by = new Map(l.map(p => [p.id, p]))
+  useEffect(() => { let off = false; const want = new Set(rows.map(r => r.id)); void device.photos(currentSpace()).then(a => { if (!off) setL(a.filter(p => want.has(p.id))) }).catch(() => {}); return () => { off = true } }, [version, id]); useEffect(() => { if (first) setKind(first) }, [first])
+  const gone = (k: string, by: string | null) => ({ operation_type: 'record.edit', payload: { table: 'receipts', key: k, base: { removed_at: null, replaced_by: null }, changes: { removed_at: new Date().toISOString(), replaced_by: by } } })
+  const add = async (p: device.Photo) => { const twin = live.find(r => r.sha256 === p.sha256); if (twin) return setMsg('This file is already attached.'); const was = live.find(r => r.id === swap), f = { ...p, id: newId(), item_id: id }, e = await actAll([receiptOp(f, id, was ? kindOf(was) : kind), ...(was ? [gone(was.id, f.id)] : [])], was ? 'Document replaced' : `Document added: ${DOCS[kind][0]}`, f); setMsg(e ? why(e) : ''); if (!e) setSwap('') }
+  const remove = async (k: string) => { const e = await actAll([gone(k, null)], 'Document removed'); setMsg(e ? why(e) : ''); setSure('') }
+  return <section className="panel stack" id="documents"><h2>{title}{live.length > 0 && ` (${live.length})`}</h2>{ask && <p className="muted">{ask}</p>}{live.length > 0 && <div className="receipts">{live.map(r => { const p = by.get(r.id); return p ? <Doc key={r.id} p={p} kind={kindOf(r)} name={r.name ?? ''} ref0={refName}>{sure === r.id ? <div className="row pair"><button type="button" className="btn danger" onClick={() => void remove(r.id)}>Remove</button><button type="button" className="btn" onClick={() => setSure('')}>Keep</button></div> : <div className="row pair"><button type="button" className="btn quiet" onClick={() => { setSwap(r.id); setMsg('') }}>Replace</button><button type="button" className="btn quiet" onClick={() => setSure(r.id)}>Remove</button></div>}</Doc> : <div key={r.id} className="receipt"><span className="small muted">{DOCS[kindOf(r)][0]}: the file is not on this phone</span></div> })}</div>}
+    {canKeep() && <>{swap ? <div className="row between"><strong>Choose the new file</strong><button type="button" className="btn quiet" onClick={() => setSwap('')}>Cancel</button></div> : <label className="field">Type of document<select value={kind} onChange={e => setKind(e.target.value as DocKind)}>{KIND_OPTIONS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>}<Add take={p => void add(p)} /></>}{msg && <Note tone="loss" title="Not saved.">{msg}</Note>}
+    {old.length > 0 && <details className="more"><summary>{old.length} removed or replaced</summary><div className="receipts">{old.map(r => { const p = by.get(r.id); return p && <Doc key={r.id} p={p} kind={kindOf(r)} name={r.name ?? ''} ref0={refName + '-removed'} /> })}</div><p className="small slate">They stay in your history, in backups and in the accountant package.</p></details>}</section>
+}
+/** The same for an expense that is being entered. */
+export function DraftDocuments({ files }: { files: ReturnType<typeof waitingFor> }) { const l = files.use(), [kind, setKind] = useState<DocKind>('invoice'); return <div className="stack"><h3>Documents{l.length > 0 && ` (${l.length})`}</h3>{l.length > 0 && <div className="receipts">{l.map(p => <One key={p.id} p={p} remove={() => files.set(l.filter(x => x.id !== p.id))} />)}</div>}{canKeep() ? <><label className="field">Type of document<select value={kind} onChange={e => setKind(e.target.value as DocKind)}>{KIND_OPTIONS.filter(([k]) => ['invoice', 'receipt', 'payment', 'other'].includes(k)).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label><Add take={p => { if (!l.some(x => x.sha256 === p.sha256)) files.set([...l, { ...p, kind }]) }} /></> : <p className="muted">Documents need browser storage.</p>}</div> }

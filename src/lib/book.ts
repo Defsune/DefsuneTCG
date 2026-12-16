@@ -34,6 +34,8 @@ export class Book {
   private index = new Map<string, Map<string, Row[]>>()
   private undo: (() => void)[] | null = null
   private entry = 0
+  /** Goes up with every change, so worked-out lists can be kept until then. */
+  stamp = 0
   table(t: string) { let m = this.tables.get(t); if (!m) this.tables.set(t, m = new Map()); return m }
   all(t: string): Row[] { return [...this.table(t).values()] }
   get(t: string, key: string): Row | undefined { return this.table(t).get(String(key)) }
@@ -45,7 +47,7 @@ export class Book {
   }
   put(t: string, row: Row) { this.write(t, String(row[keyOf(t)]), row) }
   private write(t: string, key: string, row: Row | undefined) {
-    const m = this.table(t), before = m.get(key); this.undo?.push(() => { before ? m.set(key, before) : m.delete(key); this.forget(t) })
+    this.stamp++; const m = this.table(t), before = m.get(key); this.undo?.push(() => { this.stamp++; before ? m.set(key, before) : m.delete(key); this.forget(t) })
     row ? m.set(key, row) : m.delete(key); this.forget(t)
   }
   private forget(t: string) { for (const k of this.index.keys()) if (k.startsWith(t + '.')) this.index.delete(k) }
@@ -131,7 +133,7 @@ export class Book {
       })
     } else if (k === 'opening') this.post(t, null, outs[0].item_id, k, 'write_off', totalOut, d)
     const items = sum(amt), sold = sum(out)
-    if (k === 'purchase') { this.add('purchases', { transaction_id: t, order_reference: p.order_reference ?? null, items_cents: items, shipping_cents: shipMe, fees_cents: fees + other, other_expenses_cents: other, ...(p.payment_method ? { payment_method: p.payment_method } : {}), ...(p.purchase_type ? { purchase_type: p.purchase_type } : {}), ...(p.cost_split ? { cost_split: p.cost_split } : {}), ...(ins.some(x => x.discount_minor) ? { discount_cents: sum(ins.map(x => c(x.discount_minor ?? 0))) } : {}) }); this.post(t, null, null, k, 'cash', -(items + extra), d) }
+    if (k === 'purchase') { this.add('purchases', { transaction_id: t, order_reference: p.order_reference ?? null, items_cents: items, shipping_cents: shipMe, fees_cents: fees + other, other_expenses_cents: other, ...(p.payment_method ? { payment_method: p.payment_method } : {}), ...(p.purchase_type ? { purchase_type: p.purchase_type } : {}), ...(p.cost_split ? { cost_split: p.cost_split } : {}), ...(p.bulk_split ? { bulk_split: p.bulk_split } : {}), ...(ins.some(x => x.discount_minor) ? { discount_cents: sum(ins.map(x => c(x.discount_minor ?? 0))) } : {}) }); this.post(t, null, null, k, 'cash', -(items + extra), d) }
     else if (k === 'initial_stock') this.post(t, null, null, k, 'initial_stock', -items, d)
     else if (sale) { this.add('sales', { transaction_id: t, order_reference: p.order_reference ?? null, items_cents: sold, shipping_charged_cents: shipBuyer, shipping_paid_cents: shipMe, fees_cents: fees + other, other_expenses_cents: other, net_revenue_cents: sold + shipBuyer - extra }); this.post(t, null, null, k, 'cash', sold + shipBuyer - extra, d) }
     else if (k === 'trade') {
@@ -306,10 +308,25 @@ export class Book {
     if (!m) { m = new Map(); for (const l of this.table('listings').values()) if (!l.deleted_at) for (const id of l.item_ids ? l.item_ids.split(',') : [l.item_id]) { const x = m.get(id); x ? x.push(l) : m.set(id, [l]) } this.index.set(k, m) }
     return m.get(item) ?? []
   }
-  private create(p: any) { const v = { ...p.values }; if (v.item_id && !this.get('inventory_items', v.item_id)) stop('ITEM_NOT_FOUND'); if (p.table === 'listings') { if (!v.item_id) stop('ITEM_NOT_FOUND'); const ids: string[] = v.item_ids ? v.item_ids.split(',') : [v.item_id], another = v.another, strict = v.strict; delete v.another; delete v.strict; if (ids[0] !== v.item_id || new Set(ids).size !== ids.length) stop('ITEM_NOT_FOUND'); for (const id of ids) { const it = this.get('inventory_items', id) ?? stop('ITEM_NOT_FOUND'); if (!HELD.includes(it.status)) stop('ITEM_ALREADY_LEFT'); if (!another && this.listingsOf(id).some(l => l.status !== 'ended' && l.marketplace === v.marketplace)) stop('LISTING_EXISTS'); if (strict && this.listingsOf(id).some(l => l.status !== 'ended' && l.item_ids && l.item_ids.split(',').sort().join() !== ids.slice().sort().join())) stop('IN_ANOTHER_LOT') } } if (p.table === 'receipts' && !this.get('transactions', v.transaction_id)) stop('TRANSACTION_NOT_FOUND'); if (['item_valuations', 'price_points'].includes(p.table)) v.eur_cents = toCents(v.amount_minor, v.currency_code, v.eur_per_unit); this.add(p.table, v) }
+  private create(p: any) { const v = { ...p.values }; if (v.item_id && !this.get('inventory_items', v.item_id)) stop('ITEM_NOT_FOUND'); if (p.table === 'listings') { if (!v.item_id) stop('ITEM_NOT_FOUND'); const ids: string[] = v.item_ids ? v.item_ids.split(',') : [v.item_id], another = v.another, strict = v.strict; delete v.another; delete v.strict; if (ids[0] !== v.item_id || new Set(ids).size !== ids.length) stop('ITEM_NOT_FOUND'); for (const id of ids) { const it = this.get('inventory_items', id) ?? stop('ITEM_NOT_FOUND'); if (!HELD.includes(it.status)) stop('ITEM_ALREADY_LEFT'); if (!another && this.listingsOf(id).some(l => l.status !== 'ended' && l.marketplace === v.marketplace)) stop('LISTING_EXISTS'); if (strict && this.listingsOf(id).some(l => l.status !== 'ended' && l.item_ids && l.item_ids.split(',').sort().join() !== ids.slice().sort().join())) stop('IN_ANOTHER_LOT') } } if (p.table === 'receipts' && !['transactions', 'additional_expenses', 'other_income', 'invoices', 'acquisition_docs'].some(t => this.get(t, v.transaction_id))) stop('TRANSACTION_NOT_FOUND'); if (p.table === 'invoices' || p.table === 'acquisition_docs') this.numbered(p.table, v); if (['item_valuations', 'price_points'].includes(p.table)) v.eur_cents = toCents(v.amount_minor, v.currency_code, v.eur_per_unit); this.add(p.table, v) }
+  /** Documents with a number: the numbers of a series follow each other without gaps, and their dates never go back. */
+  private numbered(t: string, v: Row) {
+    const l = this.all(t).filter(x => x.series === v.series && x.year === v.year), last = l.reduce((a, x) => Math.max(a, x.seq), 0); if (!Number.isInteger(v.seq) || v.seq < 1 || (last && v.seq !== last + 1)) stop('NUMBER_NOT_NEXT')
+    if (String(v.issued_on).slice(0, 4) !== String(v.year)) stop('NUMBER_NOT_NEXT'); if (l.some(x => x.issued_on > v.issued_on)) stop('DATE_BEFORE_LAST_INVOICE')
+    if (t === 'acquisition_docs' && this.all(t).some(x => x.transaction_id === v.transaction_id && !x.voided_at)) stop('DOCUMENT_EXISTS')
+    if (t === 'invoices') {
+      const of = this.all('invoices').filter(x => x.record_id === v.record_id), undone = (id: string): boolean => of.some(x => (x.rectifies_id === id || x.replaces_id === id) && !(x.mode === 'cancel' && undone(x.id)))
+      if (v.rectifies_id) { const o = this.get('invoices', v.rectifies_id) ?? stop('RECORD_NOT_FOUND'); if (o.mode === 'cancel' || undone(o.id)) stop('INVOICE_ALREADY_CORRECTED'); if (!v.reason) stop('REASON_NEEDED') }
+      else if (v.replaces_id) { const o = this.get('invoices', v.replaces_id) ?? stop('RECORD_NOT_FOUND'); if (o.type !== 'simplified' || undone(o.id)) stop('INVOICE_ALREADY_CORRECTED') }
+      else if (of.some(x => x.mode !== 'cancel' && !undone(x.id))) stop('INVOICE_EXISTS')
+    }
+  }
   private edit(p: any) {
     const r = this.get(p.table, p.key) ?? stop('RECORD_NOT_FOUND'), ok: Row = {}
     for (const [k, v] of Object.entries(p.changes)) if (r[k] !== v && (r[k] ?? null) === (p.base?.[k] ?? null)) ok[k] = v
+    if (['invoices', 'accounting_exports'].includes(p.table) && Object.keys(ok).length) stop('INVOICE_IS_FINAL')
+    if (p.table === 'acquisition_docs' && Object.keys(ok).some(k => !['voided_at', 'void_reason'].includes(k))) stop('INVOICE_IS_FINAL')
+    if (p.table === 'other_income' && Object.keys(ok).some(k => !['cancelled_on', 'cancel_reason'].includes(k))) stop('USE_REVERSAL_FOR_THIS_KIND')
     if (p.table === 'listings' && ('item_id' in ok || 'item_ids' in ok || 'marketplace' in ok)) stop('LISTING_IS_FIXED')
     if (p.table === 'listings' && r.status === 'ended' && ok.status && (r.item_ids ? r.item_ids.split(',') : [r.item_id]).some((x: string) => this.listingsOf(x).some(l => l.id !== r.id && l.status !== 'ended' && l.marketplace === r.marketplace))) stop('LISTING_EXISTS')   // a listing always belongs to the same copy and marketplace
     if (p.table === 'inventory_items' && 'status' in ok && !(HELD.includes(ok.status) && HELD.includes(r.status))) stop('STATUS_NEEDS_A_TRANSACTION')

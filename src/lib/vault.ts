@@ -40,7 +40,7 @@ const HOW = `DEFSUNETCG backup
 To restore: open DEFSUNETCG, go to More > Backups > Restore, and choose this ZIP file. Do not unzip or edit it first.
 
 backup.json    your complete records
-photos/        your own photos and purchase receipts
+photos/        your own photos, receipts, invoices and signed documents
 card-images/   the official picture of each card
 spreadsheets/  readable copies for a spreadsheet app. They are not used when restoring.
 `
@@ -54,6 +54,15 @@ export async function makeBackup(kind: 'zip' | 'json'): Promise<{ name: string; 
   const by = new Map(pics.map(p => [p.id, p])); for (const p of d.photos) if (!z.file(p.file)) z.file(p.file, await by.get(p.id)!.blob.arrayBuffer(), { compression: 'STORE' })
   for (const [n, p] of d.pictures.entries()) if (!z.file(p.file)) z.file(p.file, await art[n].blob.arrayBuffer(), { compression: 'STORE' })
   return { name: `defsunetcg-backup-${stamp()}.zip`, data: await z.generateAsync({ type: 'blob', compression: 'DEFLATE' }), items, photos: d.photos.length, pictures: d.pictures.length }
+}
+/** Reads a finished backup again and compares everything in it: the records, their figures and every photo and document. */
+export async function verifyBackup(file: Blob): Promise<{ ok: boolean; files: number }> {
+  try {
+    const zip = (await file.slice(0, 2).text()) === 'PK', z = zip ? await JSZip.loadAsync(await file.arrayBuffer()) : null, d: File1 = JSON.parse(z ? await z.file('backup.json')!.async('string') : await file.text()); if (d.changes.length !== d.change_count || await device.sha256(JSON.stringify(d.changes)) !== d.changes_sha256) return { ok: false, files: 0 }
+    const b = replay(d.changes, new Book()); if (JSON.stringify(Object.entries(b.figures())) !== JSON.stringify(Object.entries(d.figures))) return { ok: false, files: 0 }; if (!z) return { ok: true, files: 0 }
+    for (const p of d.photos) { const f = z.file(p.file); if (!f || await device.sha256(await f.async('arraybuffer')) !== p.sha256) return { ok: false, files: 0 } } for (const p of d.pictures ?? []) { const f = z.file(p.file); if (!f || await device.sha256(await f.async('arraybuffer')) !== p.sha256) return { ok: false, files: 0 } }
+    return { ok: files(b).length === d.photos.length, files: d.photos.length }
+  } catch { return { ok: false, files: 0 } }
 }
 /** Checks a file completely before anything changes. */
 export async function readBackup(file: Blob): Promise<Opened> {
