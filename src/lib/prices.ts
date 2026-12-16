@@ -42,7 +42,11 @@ export const dueNow = (b: Book) => !pausedUntil() && due(b).length > 0
 /** When the next refresh by itself is due. Empty when it is switched off or there is nothing to ask for. */
 export function nextAt(b: Book): string { const every = EVERY[state.settings.often], l = rawVersions(b); if (every === Infinity || !l.length) return ''; const t = Math.min(...l.map(v => askedAt(b, v) + (failedLast(v) ? Math.min(every, REST) : every))); return new Date(Math.max(t, Date.now(), Date.parse(pausedUntil()?.until ?? '') || 0)).toISOString() }
 
-const same = (p: any, g: Extract<Got, { ok: true }>) => p && p.updated_at === g.updated && p.trend === g.figures.trend && p.low === g.figures.low && (p.product_id ?? null) === (g.product || null)
+type Good = Extract<Got, { ok: true }>
+const FIGURES = ['low', 'trend', 'avg', 'avg1', 'avg7', 'avg30'] as const
+const equal = (p: any, g: Good) => !!p && FIGURES.every(f => (p[f] ?? null) === (g.figures[f] ?? null)) && (p.product_id ?? null) === (g.product || null)
+/** The source writes a new time on its figures several times a day, also when nothing moved. Only another day or another figure is a new observation. */
+const same = (p: any, g: Good) => equal(p, g) && String(p.updated_at).slice(0, 10) === g.updated.slice(0, 10)
 const row = (version: string, g: Extract<Got, { ok: true }>) => [version, g.product || null, g.figures.low, g.figures.trend, g.figures.avg, g.figures.avg1, g.figures.avg7, g.figures.avg30, g.foil ? 1 : 0, g.updated, g.via, g.note || null]
 const many = (n: number, one: string) => `${n} ${n === 1 ? one : one + 's'}`
 /** One refresh. By itself it asks only for cards that are due. Offline it waits, and starts when the app is open and online again. */
@@ -52,10 +56,10 @@ export async function updatePrices(get: () => Book, o: { only?: string[]; auto?:
   const b = get(), all = only ?? rawVersions(b), list = auto ? due(b) : all.filter(v => failedLast(v) || Date.now() - askedAt(b, v) >= REST), skipped = all.length - list.length
   if (!all.length) { await queue(false); return auto ? '' : 'There are no ungraded cards to look up.' } if (!list.length) { await queue(false); return auto ? '' : `Nothing was asked for: ${all.length === 1 ? 'this price was' : 'all prices were'} checked less than an hour ago, and Cardmarket figures change once a day.` }
   const space = currentSpace(); halt = false; tell({ busy: { now: 0, of: list.length } }); await loadMarket(); const seen = { ...state.seen }; let i = 0, n = 0, got = 0, changed = 0, failed = 0, row3 = 0, error = '', pause: State['pause'] = null; const rows: any[] = []
-  const keep = async () => { if (!rows.length || currentSpace() !== space) return; const part = rows.splice(0), e = await actAll([{ operation_type: 'prices.record', payload: { id: newId(), at: new Date().toISOString(), rows: part } }], `Cardmarket prices: ${many(part.length, 'card')}`); if (e) error = e; else changed += part.length }
+  const keep = async () => { if (!rows.length || currentSpace() !== space) return; const part = rows.splice(0), e = await actAll([{ operation_type: 'prices.record', payload: { id: newId(), at: new Date().toISOString(), rows: part } }], `Cardmarket prices: ${many(part.length, 'card')}`); if (e) error = e }
   const work = async () => { while (i < list.length && !halt && !pause) { const v = list[i++], s = subjectOf(b, v); if (!s) continue; const g = await cardmarket(b, s); if (currentSpace() !== space) return; const at = new Date().toISOString(), was = seen[v]; n++
     seen[v] = { at, ok: g.ok, why: g.ok ? '' : g.why, okAt: g.ok ? at : was?.okAt, ...(!g.ok && g.state === 'failed' ? { failed: true } : {}) }
-    if (g.ok) { got++; row3 = 0; if (!same(pricesOf(b, v)[0], g)) rows.push(row(v, g)) } else if (g.state === 'failed') { failed++; row3++; if (g.wait) pause = { until: new Date(Date.now() + Math.max(g.wait * 1000, HOUR)).toISOString(), why: 'The price source asked the app to wait.' }; else if (row3 >= 6) pause = { until: new Date(Date.now() + (auto ? HOUR : 5 * 6e4)).toISOString(), why: 'The price source does not answer.' } }
+    if (g.ok) { got++; row3 = 0; const old = pricesOf(b, v)[0]; if (!same(old, g)) rows.push(row(v, g)); if (!equal(old, g)) changed++ } else if (g.state === 'failed') { failed++; row3++; if (g.wait) pause = { until: new Date(Date.now() + Math.max(g.wait * 1000, HOUR)).toISOString(), why: 'The price source asked the app to wait.' }; else if (row3 >= 6) pause = { until: new Date(Date.now() + (auto ? HOUR : 5 * 6e4)).toISOString(), why: 'The price source does not answer.' } }
     tell({ busy: { now: n, of: list.length } }) } }
   await Promise.all([work(), work(), work()]); if (currentSpace() !== space) { tell({ busy: null }); return '' } await keep(); if (error) { tell({ busy: null }); return 'The prices could not be saved. Try again.' }
   if (state.settings.use) await useTrends(get())
