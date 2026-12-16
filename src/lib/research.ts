@@ -50,11 +50,16 @@ const bare = (s: string) => s.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').tr
 /** The words to search for: name, number, version, language and, for a slab, the company and grade. */
 export const words = (s: Subject, track: string) => [bare(s.name), s.game === 'one_piece' ? s.number : s.number.split('/')[0], s.variant || /\(([^)]*)\)/.exec(s.name)?.[1], s.set, !['', 'en'].includes(s.languageCode) && s.language, s.edition === 'first_edition' && '1st Edition', track !== 'raw' && track].filter(Boolean).join(' ')
 const SHOP: Record<string, string> = { pokemon: 'Pokemon', one_piece: 'OnePiece', riftbound: 'Riftbound' }
+/** English first, then Spanish, then cards without a language, then all others. */
+export const languageRank = (code: string) => ({ en: 0, es: 1, '': 2 } as Record<string, number>)[code] ?? 3
+const CM_LANGUAGE: Record<string, string> = { en: '1', fr: '2', de: '3', es: '4', it: '5', ja: '7', pt: '8', ko: '10' }
+/** Cardmarket's own language filter: the language of the card, or English and Spanish when it is not known. */
+const inLanguage = (code: string) => code ? CM_LANGUAGE[code] ? '&language=' + CM_LANGUAGE[code] : '' : '&language=1,4'
 export const productUrl = (game: string, id: number) => `https://www.cardmarket.com/en/${SHOP[game] ?? 'Pokemon'}/Products?idProduct=${id}`
 /** The page to open. "exact" means it is the page of this very product, otherwise it is a search and the words are copied for you. */
 export function openAt(b: Book, s: Subject, track: string, source: Source): { url: string; exact: boolean; copy: boolean } {
   const q = encodeURIComponent
-  if (source === 'cardmarket') { const l = linkOf(b, s), p = l?.product_id ?? productFor(s)?.id; if (l?.url) return { url: l.url, exact: true, copy: false }; if (p) return { url: productUrl(s.game, p), exact: true, copy: false }; return { url: `https://www.cardmarket.com/en/${SHOP[s.game] ?? 'Pokemon'}/Products/Search?searchString=${q([bare(s.name), s.number.split('/')[0]].filter(Boolean).join(' '))}`, exact: false, copy: false } }
+  if (source === 'cardmarket') { const l = linkOf(b, s), p = l?.product_id ?? productFor(s)?.id; if (l?.url) return { url: l.url, exact: true, copy: false }; if (p) return { url: productUrl(s.game, p) + inLanguage(s.languageCode), exact: true, copy: false }; return { url: `https://www.cardmarket.com/en/${SHOP[s.game] ?? 'Pokemon'}/Products/Search?searchString=${q([bare(s.name), s.number.split('/')[0]].filter(Boolean).join(' '))}`, exact: false, copy: false } }
   if (source === 'ebay') return { url: `https://www.ebay.com/sch/i.html?_nkw=${q(words({ ...s, set: s.game === 'one_piece' ? '' : s.set }, track))}&_sacat=183454&LH_Sold=1&LH_Complete=1&_sop=13`, exact: false, copy: false }
   return { url: { alt: 'https://alt.xyz/', komp: 'https://app.komptcg.com/', card_ladder: 'https://cardladder.com/' }[source], exact: false, copy: true }
 }
@@ -176,7 +181,7 @@ export const BATCH = 25
 export const runs = (b: Book): Run[] => b.all('research_runs').filter(r => !r.deleted_at).map(r => ({ ...r, targets: JSON.parse(r.targets) }) as unknown as Run).sort((x, y) => x.created_at < y.created_at ? 1 : -1)
 export const runOp = (id: string, name: string, keys: string[]): Op => ({ operation_type: 'record.create', payload: { table: 'research_runs', values: { id, name, targets: JSON.stringify(keys), batch: BATCH, created_at: new Date().toISOString(), closed_at: null, deleted_at: null } } })
 export type Step = { key: string; version: string; track: string; sources: { source: Source; check?: Row; done: boolean }[]; state: 'done' | 'started' | 'pending' }
-export function steps(b: Book, r: Run): Step[] { return r.targets.map(key => { const at = key.indexOf('|'), version = key.slice(0, at), track = key.slice(at + 1), sources = needed(track).map(source => { const check = lastCheck(b, version, track, source, r.created_at); return { source, check, done: settled(check) } }), n = sources.filter(s => s.done).length; return { key, version, track, sources, state: n === sources.length ? 'done' : n || sources.some(s => s.check) ? 'started' : 'pending' } }) }
+export function steps(b: Book, r: Run): Step[] { const rank = (key: string) => languageRank(b.get('card_versions', key.slice(0, key.indexOf('|')))?.language_code ?? ''); return r.targets.slice().sort((x, y) => rank(x) - rank(y)).map(key => { const at = key.indexOf('|'), version = key.slice(0, at), track = key.slice(at + 1), sources = needed(track).map(source => { const check = lastCheck(b, version, track, source, r.created_at); return { source, check, done: settled(check) } }), n = sources.filter(s => s.done).length; return { key, version, track, sources, state: n === sources.length ? 'done' : n || sources.some(s => s.check) ? 'started' : 'pending' } }) }
 export const lastResearch = (b: Book, version: string) => b.by('research_checks', 'card_version_id', version).reduce((a, c) => c.at > a ? c.at : a, '')
 
 // ---------------------------------------------------------------- putting a result to use

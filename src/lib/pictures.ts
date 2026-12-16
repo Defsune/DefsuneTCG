@@ -48,7 +48,7 @@ export function candidates(i: Card): string[] {
     const m = matchCard({ ...i, language: told }), file = fileOf(m.sure), t = m.sure || m.options.length || told === 'ja' ? undefined : productOf(i); return file ? [file] : t ? [`t/${t}`] : []   // several printings and none chosen: no picture
   }
   if (told === 'en' || open) { const id = productOf(i); if (id) return [`t/${id}`] } if ((i.game ?? 'pokemon') !== 'pokemon' || !(told || open)) return []
-  const code = told || 'en', exact = told ? listed({ ...i, language: code }) : undefined, f = exact ?? (code === 'en' && i.name && i.number ? findListed({ ...i, language: told }).card : undefined); if (!f || (!told && f.language !== 'en')) return []
+  const code = told || 'en', exact = told ? listed({ ...i, language: code }) : undefined, f = exact ?? (code !== 'ja' && i.name && i.number ? findListed({ ...i, language: told }).card : undefined); if (!f || (!told && f.language !== 'en')) return []
   const a = plain(i.name), b = plain(f.name); if (!a || !(a === b || a === plain(f.original) || a.includes(b) || b.includes(a))) return []
   const v = special(i), plainOnes = (code === 'en' || code === 'ja' ? [pathOf(f, code)] : [pathOf(f, code), pathOf(f, 'en')]).filter(Boolean); if (f.language === 'en') plainOnes.push(`p/en/${f.api}`)
   return v ? [`v/${f.language}/${f.api}/${v}`, ...plainOnes] : plainOnes
