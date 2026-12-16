@@ -64,7 +64,7 @@ export function parent(route: string) {
   if (route.startsWith('bulk-')) return 'bulk'
   if (route === 'lot-select') return 'lot-builder'
   if (route.startsWith('research-')) return 'research'
-  if (route.startsWith('price-')) return 'prices'
+  if (route.startsWith('price-') || route.startsWith('prices-')) return 'prices'
   if (route.startsWith('trade-')) return 'trades'
   if (route === 'open-new') return 'sealed'
   return ['sync', 'design'].includes(route) ? 'settings' : route

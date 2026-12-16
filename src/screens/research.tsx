@@ -67,6 +67,8 @@ export function ApplyMany({ steps: l }: { steps: { version: string; track: strin
 
 // ---------------------------------------------------------------- the report of one card
 let wanted = ''
+/** Opens the report at this grade. */
+export const setWanted = (track: string) => { wanted = track }
 const GRADES = ['10', '9.5', '9', '8.5', '8', '7.5', '7'], split = (t: string) => { const n = t.lastIndexOf(' '); return [t.slice(0, n), t.slice(n + 1)] as const }
 export function CardReport({ id }: { id: string }) {
   const { book, map, ready } = useItems(), s = subjectOf(book, id); useMarket(); const [first] = useState(() => { const w = wanted; wanted = ''; return w }), jump = useRef<HTMLDivElement>(null)
