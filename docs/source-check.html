@@ -1,25 +1,18 @@
 <!DOCTYPE html><meta charset="utf-8"><title>Source check</title><pre id="o">running</pre><script>
-const L=`https://en.onepiece-cardgame.com/images/cardlist/card/OP15-086_p1.png
-https://en.onepiece-cardgame.com/images/cardlist/card/ST01-001.png
-https://www.onepiece-cardgame.com/images/cardlist/card/ST01-001.png
-https://asia-en.onepiece-cardgame.com/images/cardlist/card/ST01-001.png
-https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/one-piece/OP01/OP01-001_EN.webp
-https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/one-piece/OP01/OP01-001_p1_EN.webp
-https://limitlesstcg.nyc3.digitaloceanspaces.com/one-piece/OP01/OP01-001_EN.webp
-https://optcgapi.com/media/static/Card_Images/OP01-001.jpg
-https://www.optcgapi.com/media/static/Card_Images/OP01-001_p1.jpg
-https://www.optcgapi.com/api/sets/card/OP01-001/
-https://static.dotgg.gg/onepiece/card/OP01-001.webp
-https://static.dotgg.gg/onepiece/card/OP01-001_p1.webp
-https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/15ed971e4029a92b362a81ccadf309fb81e40b81-744x1039.png?accountingTag=RB
-https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/15ed971e4029a92b362a81ccadf309fb81e40b81-744x1039.png?w=600&fm=webp&accountingTag=RB
-https://cdn.sanity.io/images/dsfx7636/game_data_live/15ed971e4029a92b362a81ccadf309fb81e40b81-744x1039.png?w=600&fm=webp
-https://api.riftcodex.com/cards?page=1&size=1
-https://api.rifthunt.com/cards?page=1
-https://tcgcsv.com/tcgplayer/68/groups
-https://tcgcsv.com/tcgplayer/89/groups
-https://api.tcgplayer.com/catalog/categories
-https://tcgplayer-cdn.tcgplayer.com/product/685439_in_1000x1000.jpg
-https://raw.githubusercontent.com/buhbbl/punk-records/main/english/packs.json
-https://cdn.jsdelivr.net/gh/buhbbl/punk-records@main/english/manifest.json`.split('\n');
-Promise.all(L.map(async u=>{try{const r=await fetch(u,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});const b=await r.blob();return r.status+' '+b.type+' '+b.size}catch(e){return await new Promise(k=>{const i=new Image();i.referrerPolicy='no-referrer';i.onload=()=>k('NO CORS, shows '+i.naturalWidth+'x'+i.naturalHeight);i.onerror=()=>k('NO, '+e.name);i.src=u;setTimeout(()=>k('timeout'),15000)})}})).then(r=>{o.textContent='DONE\n'+r.map((x,i)=>x+'  <- '+L[i].slice(0,110)).join('\n')})</script>
+const S=["EB01-009_r1", "EB01-015_p2", "EB01-021_p2", "EB01-031_p1", "EB01-037", "EB01-038_p1", "EB01-053", "EB01-056_p2", "EB02-031", "EB02-050", "EB02-051", "EB02-056_p1", "EB03-011", "EB03-025", "EB03-026", "EB03-026_p1", "EB03-026_p2", "EB03-045_p2", "EB04-031_p1", "EB05-014_p1", "EB05-034_p1", "EB05-037_p1", "OP01-001_p1", "OP01-016_p5", "OP01-025_p1", "OP01-041_p1", "OP01-052_p4", "OP01-055_r1", "OP01-073_p2", "OP01-080", "OP01-094", "OP02-018_r1", "OP02-023_r1", "OP02-034", "OP02-039_p1", "OP02-056", "OP02-059_p2", "OP02-073", "OP02-088", "OP02-098_r1", "OP02-115_p1", "OP02-116_r1", "OP02-120_p2", "OP03-003_r1", "OP03-003_r2", "OP03-004", "OP03-021", "OP03-024_p1", "OP03-055_r1", "OP03-072_r1", "OP03-077_p1", "OP03-080_p1", "OP03-088_p2", "OP03-089_p5", "OP03-089_r1", "OP03-091", "OP03-094_p2", "OP03-110_p4", "OP03-112_r1", "OP03-121_p5", "OP03-122_p1", "OP04-010_p1", "OP04-013_p1", "OP04-040_p1", "OP04-055", "OP04-085", "OP04-089_p3", "OP04-092_p1", "OP04-092_p2", "OP04-104_r1", "OP04-105_p1", "OP04-114", "OP05-002_p2", "OP05-006_p3", "OP05-015_p3", "OP05-022_p2", "OP05-057_p2", "OP05-061_r1", "OP05-065_r1", "OP05-067_p4", "OP05-074_r1", "OP05-082_r1", "OP05-084", "OP05-114_p3", "OP05-118_p1", "OP06-012", "OP06-015", "OP06-020_p2", "OP06-022_p2", "OP06-050", "OP06-059", "OP06-060_p2", "OP06-062_p1", "OP06-065", "OP06-078_r1", "OP06-093", "OP06-106_p1", "OP06-115_p1", "OP06-118", "OP07-021_p6", "OP07-026_p1", "OP07-033_r1", "OP07-037_p1", "OP07-047_p1", "OP07-048_p1", "OP07-063", "OP07-064", "OP07-064_r1", "OP07-079_p1", "OP07-091_p1", "OP07-114", "OP08-001_p1", "OP08-013", "OP08-021_p2", "OP08-040", "OP08-062_p1", "OP08-087_p1", "OP08-110_p4", "OP08-115", "OP09-005_p1", "OP09-009_p2", "OP09-014_p2", "OP09-037_p2", "OP09-043_p1", "OP09-043_p2", "OP09-046_r1", "OP09-056_r2", "OP09-069_p1", "OP09-070_p1", "OP09-072", "OP10-001", "OP10-029", "OP10-030_p1", "OP10-045_p2", "OP10-079_p1", "OP10-080", "OP10-084_r1", "OP10-095_p1", "OP10-101_r1", "OP10-105_r1", "OP10-119_p2", "OP11-010_p2", "OP11-012_r1", "OP11-021_p1", "OP11-081_r1", "OP11-084", "OP11-086", "OP11-101_p1", "OP12-003", "OP12-020_p3", "OP12-028_p2", "OP12-030_p2", "OP12-056_p2", "OP12-057_r1", "OP12-060", "OP12-083", "OP12-086", "OP12-118_p3", "OP13-063_p1", "OP13-081_r1", "OP13-093", "OP14-014_p3", "OP14-041", "OP14-041_p1", "OP14-041_p3", "OP14-079_p1", "OP14-091_p1", "OP14-099_p1", "OP14-112_p1", "OP15-032_p1", "OP15-086", "OP15-086_p1", "OP15-090", "OP15-106", "OP15-117", "OP16-001", "OP16-034_p1", "OP16-037", "OP16-098", "OP16-098_p1", "OP16-098_p2", "OP16-108_p1", "OP17-020_p1", "OP17-025_p1", "OP17-027", "OP17-048_p1", "OP17-061_p1", "OP18-067", "OP18-068", "OP18-094", "P-001_p2", "P-014_p2", "P-014_p3", "P-029_p3", "P-032", "P-035", "P-044_r1", "P-068_p1", "P-069_p2", "P-069_p3", "P-069_p6", "P-070_p2", "P-081_r1", "P-084", "P-085_r2", "P-088_r1", "P-088_r2", "P-090", "P-103_p2", "P-106_p2", "P-107_p1", "PRB02-007_p1", "PRB02-009_p1", "PRB02-012", "PRB02-012_p1", "PRB02-014_p1", "ST01-002_p1", "ST01-011_r1", "ST01-012_p4", "ST02-007_r1", "ST03-005_p1", "ST03-009_p1", "ST03-012_p1", "ST05-014_p1", "ST08-007", "ST09-014_r1", "ST10-008_p2", "ST10-010_p1", "ST13-007_p2", "ST13-010_r1", "ST17-005_r1", "ST18-001_p3", "ST18-005_p1", "ST19-002_p2", "ST21-003_p3", "ST21-007_p1", "ST21-009", "ST21-009_p1", "ST21-017_p1", "ST22-007_p1", "ST27-005", "ST27-005_p1", "ST28-004", "ST29-010_p1", "ST30-009_p1"], X=`https://static.dotgg.gg/riftbound/cards/OGN-001.webp
+https://static.dotgg.gg/riftbound/card/OGN-001.webp
+https://static.dotgg.gg/riftbound/cards/OGN-007a.webp
+https://static.dotgg.gg/riftbound/cards/RAD-169.webp
+https://static.dotgg.gg/riftbound/cards/RAD-169-STAR.webp
+https://static.dotgg.gg/riftbound/cards/OGN-303s.webp
+https://static.dotgg.gg/riftbound/cards/SFD-001.webp
+https://static.dotgg.gg/riftbound/cards/UNL-001.webp
+https://static.dotgg.gg/riftbound/cards/VEN-001.webp
+https://static.dotgg.gg/riftbound/cards/RAD-001.webp
+https://api.dotgg.gg/cgfw/getcards?game=riftbound&mode=indexed
+https://api.dotgg.gg/cgfw/getcards?game=onepiece&mode=indexed
+https://www.optcgapi.com/api/allSetCards/
+https://tcgplayer-cdn.tcgplayer.com/product/652771_in_1000x1000.jpg`.split('\n'), q=async(u,peek)=>{try{const r=await fetch(u,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(30000)});if(peek&&r.ok&&/json|text/.test(r.headers.get('content-type')||'')){const t=await r.text();return r.status+' '+t.length+' '+t.slice(0,900)}const b=await r.blob();return r.status+' '+b.type+' '+b.size}catch(e){return 'ERR '+e.name}};
+(async()=>{const out=[];for(const u of X)out.push((await q(u,1))+' <- '+u);const bad=[];let ok=0,i=0;await Promise.all([1,2,3,4,5,6].map(async()=>{while(i<S.length){const id=S[i++],r=await q('https://static.dotgg.gg/onepiece/card/'+id+'.webp');/^200 image/.test(r)?ok++:bad.push(id+':'+r.slice(0,12))}}));
+let rc=[];try{const s=await(await fetch('https://api.riftcodex.com/sets?size=50')).json();rc.push(JSON.stringify(s).slice(0,1800));for(const k of['RAD','VEN']){const c=await(await fetch('https://api.riftcodex.com/cards?set_id='+k+'&size=100')).json();const l=c.items||c;rc.push(k+' '+(c.total??l.length)+' with tcg '+l.filter(x=>x.tcgplayer_id).length+' of '+l.length)}}catch(e){rc.push('rc '+e)}
+o.textContent='DONE\n'+out.join('\n')+'\nONEPIECE ok '+ok+' of '+S.length+' bad '+bad.join(' ')+'\n'+rc.join('\n')})()</script>
