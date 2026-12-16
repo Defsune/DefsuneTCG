@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { currentSpace, newId, onSpace, today } from './store'
 import type { Either } from './sale'
+import type { Entry } from './catalogue'
 /** With a name, the draft is also kept on this phone, so a half-filled form survives Android closing the page. */
 export function cell<T>(start: () => T, name?: string, worth: (v: T) => boolean = () => true) {
   let v: T | undefined; const ls = new Set<() => void>(), key = () => `defsunetcg-draft-${currentSpace()}-${name}`
@@ -10,8 +11,10 @@ export function cell<T>(start: () => T, name?: string, worth: (v: T) => boolean 
   onSpace(() => { v = undefined; ls.forEach(f => f()) })
   return { get, set, reset: () => set(start()), use: () => { const [, r] = useState(0); useEffect(() => { const f = () => r(n => n + 1); ls.add(f); return () => { ls.delete(f) } }, []); return [get(), set] as const } } }
 export type Cell<T> = ReturnType<typeof cell<T>>
-export type Draft = { id: string; ids: string[]; price: Record<string, string>; off: Record<string, Either>; discount: Either; charged: string; shipping: string; fee: Either; expenses: { id: string; category: string; text: string }[]; date: string; channel: string; place: string; buyer: string; ref: string; notes: string }
-const blank = (): Draft => ({ id: newId(), ids: [], price: {}, off: {}, discount: { mode: '€', text: '' }, charged: '', shipping: '', fee: { mode: '%', text: '' }, expenses: [], date: today(), channel: '', place: '', buyer: '', ref: '', notes: '' })
+export type Draft = { id: string; ids: string[]; price: Record<string, string>; off: Record<string, Either>; discount: Either; charged: string; shipping: string; fee: Either; expenses: { id: string; category: string; text: string }[]; date: string; channel: string; place: string; buyer: string; ref: string; notes: string; pays: Pay[]; entries: Entry[]; swapId: string; over: string; gotTax: string; party: string }
+/** One payment of the sale. An empty amount means what is left. */
+export type Pay = { id: string; method: string; text: string; on: string; pending: boolean; note: string }
+const blank = (): Draft => ({ id: newId(), ids: [], price: {}, off: {}, discount: { mode: '€', text: '' }, charged: '', shipping: '', fee: { mode: '%', text: '' }, expenses: [], date: today(), channel: '', place: '', buyer: '', ref: '', notes: '', pays: [], entries: [], swapId: newId(), over: '', gotTax: '', party: '' })
 export const saleDraft = cell(blank, 'sale', d => d.ids.length > 0), quickDraft = cell(blank, 'quick', d => d.ids.length > 0), blankSale = blank
 export const selection = cell<string[]>(() => [])
 export const calc = cell(() => ({ ids: [] as string[], percent: 100, discount: { mode: '€', text: '' } as Either }))

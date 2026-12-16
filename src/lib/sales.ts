@@ -1,12 +1,13 @@
 // Sales as the screens need them: numbers, filters and totals. Everything is worked out from the saved records.
 import { percent, type Book } from './book'
+import { methodEn, payState } from './payments'
 let last: { book: Book; n: number; m: Map<string, string> } | null = null
 /** A readable number for every sale, in the order they were recorded. It never changes, because records are never deleted. */
 export function saleNumber(b: Book, id: string) {
   const n = b.table('sales').size; if (!last || last.book !== b || last.n !== n) { const m = new Map<string, string>(), years: Record<string, number> = {}; for (const s of b.all('sales')) { const y = b.get('transactions', s.transaction_id)!.occurred_on.slice(0, 4); years[y] = (years[y] ?? 0) + 1; m.set(s.transaction_id, `S-${y}-${String(years[y]).padStart(4, '0')}`) } last = { book: b, n, m } }
   return last.m.get(id) ?? ''
 }
-export type Sale = { id: string; no: string; date: string; title: string; items: string[]; names: string[]; sets: string[]; buyer: string; ref: string; source: string; listed: number; discount: number; corrected: number; gross: number; charged: number; shipping: number; fees: number; other: number; net: number; cost: number; known: boolean; profit: number | null; roi: number | null; reversed: boolean; text: string }
+export type Sale = { id: string; no: string; date: string; title: string; items: string[]; names: string[]; sets: string[]; buyer: string; ref: string; source: string; listed: number; discount: number; corrected: number; gross: number; charged: number; shipping: number; fees: number; other: number; net: number; cost: number; known: boolean; profit: number | null; roi: number | null; reversed: boolean; paid: string; text: string }
 /** Gross = selling prices after discounts. Net = gross + shipping the buyer paid − shipping, fees and expenses. Profit = net − acquisition cost. */
 export function saleOf(b: Book, id: string): Sale {
   const s = b.get('sales', id)!, t = b.get('transactions', id)!, lines = b.by('transaction_lines', 'transaction_id', id).slice().sort((x, y) => x.line_number - y.line_number), names: string[] = [], sets: string[] = [], reversed = !!b.reversalOf(id); let corrected = 0, discount = 0, cost = 0, known = true
@@ -17,7 +18,7 @@ export function saleOf(b: Book, id: string): Sale {
     cost += reversed ? l.item_cost_cents : b.by('ledger_entries', 'item_id', l.item_id).filter(x => x.account === 'cost_of_sales').reduce((a, x) => a + x.amount_cents, 0)
   }
   const other = s.other_expenses_cents ?? 0, fees = s.fees_cents - other, gross = s.items_cents + corrected, net = gross + s.shipping_charged_cents - s.shipping_paid_cents - s.fees_cents, profit = known ? net - cost : null, source = b.get('channels', t.channel_id)?.name ?? '', no = saleNumber(b, id)
-  return { id, no, date: t.occurred_on, title: names[0] + (names.length < 2 ? '' : names.every(x => x === names[0]) ? ` × ${names.length}` : ` and ${names.length - 1} more`), items: lines.map(l => l.item_id), names, sets: [...new Set(sets)], buyer: t.counterparty ?? '', ref: s.order_reference ?? '', source, listed: s.items_cents + discount, discount, corrected, gross, charged: s.shipping_charged_cents, shipping: s.shipping_paid_cents, fees, other, net, cost, known, profit, roi: profit == null ? null : percent(profit, cost), reversed, text: [no, ...names, ...sets, t.counterparty, s.order_reference, source, t.notes].join(' ').toLowerCase() }
+  return { id, no, date: t.occurred_on, title: names[0] + (names.length < 2 ? '' : names.every(x => x === names[0]) ? ` × ${names.length}` : ` and ${names.length - 1} more`), items: lines.map(l => l.item_id), names, sets: [...new Set(sets)], buyer: t.counterparty ?? '', ref: s.order_reference ?? '', source, listed: s.items_cents + discount, discount, corrected, gross, charged: s.shipping_charged_cents, shipping: s.shipping_paid_cents, fees, other, net, cost, known, profit, roi: profit == null ? null : percent(profit, cost), reversed, paid: methodEn(payState(b, id)?.method), text: [no, methodEn(payState(b, id)?.method), ...names, ...sets, t.counterparty, s.order_reference, source, t.notes].join(' ').toLowerCase() }
 }
 export const sales = (b: Book): Sale[] => b.all('sales').map((s, n) => [saleOf(b, s.transaction_id), n] as const).sort((x, y) => x[0].date < y[0].date ? 1 : x[0].date > y[0].date ? -1 : y[1] - x[1]).map(x => x[0])
 /** Reversed sales never count. */
