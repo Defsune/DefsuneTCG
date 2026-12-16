@@ -57,9 +57,14 @@ async function versionPhoto(key: string): Promise<string | 'none' | 'later'> {
   if (kind === 'p') { const p = product(all.find(v => !v.stamp && v.type !== 'reverse' && product(v)) ?? all.find(product)) || product(d); return p ? photo(p) : 'none' }
   return mine && others.size && !others.has(mine) ? photo(mine) : 'none'
 }
+/** The picture server answers a missing file in a way that browsers report as a failed connection. So after a failure the card's own entry is asked if a picture exists. */
+async function absent(key: string): Promise<boolean> {
+  const [language, , set, number] = key.split('/'); if (!navigator.onLine || /^(GG|TG|SV)\d/.test(number) && set.startsWith('swsh')) return false
+  try { const r = await fetch(`https://api.tcgdex.net/v2/${language}/cards/${encodeURIComponent(`${set}-${number}`)}`, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(20000) }); return r.status === 404 || (r.ok && !(await r.json()).image) } catch { return false }
+}
 async function download(key: string): Promise<'saved' | 'none' | 'later'> {
   const version = /^[vpt]\//.test(key), from = version ? await versionPhoto(key) : `${HOST}${encodeURI(key)}/high.webp`; if (from === 'later') return 'later'; if (from === 'none') { missed(key); return 'none' }
-  let r: Response; try { r = await fetch(from, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(30000) }) } catch { return 'later' }
+  let r: Response; try { r = await fetch(from, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(30000) }) } catch { if (!version && await absent(key)) { missed(key); return 'none' } return 'later' }
   if (r.status === 404 || (version && r.status === 403)) { missed(key); return 'none' } if (!r.ok) return 'later'
   try { const p = await device.makePicture(key, await r.blob()); await device.savePicture(p); add(p); full = false; return 'saved' } catch (e) { if ((e as Error).name === 'QuotaExceededError') full = true; return 'later' }
 }
