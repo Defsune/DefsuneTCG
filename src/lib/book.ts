@@ -67,6 +67,8 @@ export class Book {
         case 'transaction.correct': this.correct(p); break
         case 'expense.record': this.expense(p); break
         case 'lot.save': this.lot(p); break
+        case 'cost.record': this.costRecord(p); break
+        case 'cost.undo': this.costUndo(p); break
         case 'record.create': this.create(p); break
         case 'record.edit': this.edit(p); break
         case 'grading.save': this.submission(p); break
@@ -198,6 +200,18 @@ export class Book {
     else this.post(null, p.id, null, 'expense', 'general_expense', c, d)
     this.post(null, p.id, null, 'expense', 'cash', -c, d)
   }
+  // ------------------------------------------------------------ cost of historical inventory
+  /** A card from before the books gets its cost only from a document, reviewed by the accountant. Only while it is still yours, so no finished sale ever changes. */
+  private costRecord(p: any) {
+    const it = this.get('inventory_items', p.item_id) ?? stop('ITEM_NOT_FOUND'); if (!HELD.includes(it.status)) stop('COST_ONLY_WHILE_OWNED'); if (it.cost_is_known) stop('COST_ALREADY_KNOWN'); if (this.get('transactions', it.acquisition_transaction_id)?.kind !== 'initial_stock') stop('COST_ONLY_HISTORICAL')
+    if (!Number.isInteger(p.cents) || p.cents < 0) stop('AMOUNT_NEEDED'); if (!p.reviewed_by?.trim() || !p.reviewed_on) stop('REVIEW_NEEDED'); const doc = this.get('receipts', p.receipt_id); if (!doc || doc.deleted_at || doc.removed_at || doc.transaction_id !== it.acquisition_transaction_id) stop('EVIDENCE_NEEDED')
+    this.add('cost_records', { id: p.id, item_id: it.id, cents: p.cents, recorded_on: p.on, reviewed_by: p.reviewed_by.trim(), reviewed_on: p.reviewed_on, receipt_id: p.receipt_id, note: p.note ?? null, undone_on: null, undo_reason: null })
+    this.change('inventory_items', it.id, { acquisition_price_cents: p.cents, total_cost_cents: it.total_cost_cents + p.cents, cost_is_known: true }); this.post(null, null, it.id, 'initial_stock', 'inventory', p.cents, p.on); this.post(null, null, null, 'initial_stock', 'initial_stock', -p.cents, p.on)
+  }
+  private costUndo(p: any) {
+    const c = this.get('cost_records', p.record_id) ?? stop('RECORD_NOT_FOUND'), it = this.get('inventory_items', c.item_id)!; if (c.undone_on) stop('ALREADY_REVERSED'); if (!p.reason?.trim()) stop('REASON_NEEDED'); if (!HELD.includes(it.status)) stop('COST_ONLY_WHILE_OWNED')
+    this.change('cost_records', c.id, { undone_on: p.on, undo_reason: p.reason.trim() }); this.change('inventory_items', it.id, { acquisition_price_cents: it.acquisition_price_cents - c.cents, total_cost_cents: it.total_cost_cents - c.cents, cost_is_known: false }); this.post(null, null, it.id, 'initial_stock', 'inventory', -c.cents, p.on); this.post(null, null, null, 'initial_stock', 'initial_stock', c.cents, p.on)
+  }
   // ------------------------------------------------------------ grading
   /** The submission entry a card is in right now, if it has not come back yet. */
   grading(item: string): Row | undefined { return this.by('grading_entries', 'item_id', item).find(e => { if (e.removed_at) return false; const s = this.get('grading_submissions', e.submission_id)!; return !s.deleted_at && s.status !== 'returned' }) }
@@ -324,6 +338,7 @@ export class Book {
   private edit(p: any) {
     const r = this.get(p.table, p.key) ?? stop('RECORD_NOT_FOUND'), ok: Row = {}
     for (const [k, v] of Object.entries(p.changes)) if (r[k] !== v && (r[k] ?? null) === (p.base?.[k] ?? null)) ok[k] = v
+    if (p.table === 'cost_records' && Object.keys(ok).length) stop('INVOICE_IS_FINAL')
     if (['invoices', 'accounting_exports'].includes(p.table) && Object.keys(ok).length) stop('INVOICE_IS_FINAL')
     if (p.table === 'acquisition_docs' && Object.keys(ok).some(k => !['voided_at', 'void_reason'].includes(k))) stop('INVOICE_IS_FINAL')
     if (p.table === 'payments' && Object.keys(ok).some(k => !['voided_at', 'void_reason', 'note'].includes(k) && !(['status', 'paid_on'].includes(k) && r.status === 'pending'))) stop('PAYMENT_IS_FINAL')
