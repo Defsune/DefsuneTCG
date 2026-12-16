@@ -1,0 +1,25 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Source check</title><pre id="o">running</pre><script>
+const L=`https://en.onepiece-cardgame.com/images/cardlist/card/OP15-086_p1.png
+https://en.onepiece-cardgame.com/images/cardlist/card/ST01-001.png
+https://www.onepiece-cardgame.com/images/cardlist/card/ST01-001.png
+https://asia-en.onepiece-cardgame.com/images/cardlist/card/ST01-001.png
+https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/one-piece/OP01/OP01-001_EN.webp
+https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/one-piece/OP01/OP01-001_p1_EN.webp
+https://limitlesstcg.nyc3.digitaloceanspaces.com/one-piece/OP01/OP01-001_EN.webp
+https://optcgapi.com/media/static/Card_Images/OP01-001.jpg
+https://www.optcgapi.com/media/static/Card_Images/OP01-001_p1.jpg
+https://www.optcgapi.com/api/sets/card/OP01-001/
+https://static.dotgg.gg/onepiece/card/OP01-001.webp
+https://static.dotgg.gg/onepiece/card/OP01-001_p1.webp
+https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/15ed971e4029a92b362a81ccadf309fb81e40b81-744x1039.png?accountingTag=RB
+https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/15ed971e4029a92b362a81ccadf309fb81e40b81-744x1039.png?w=600&fm=webp&accountingTag=RB
+https://cdn.sanity.io/images/dsfx7636/game_data_live/15ed971e4029a92b362a81ccadf309fb81e40b81-744x1039.png?w=600&fm=webp
+https://api.riftcodex.com/cards?page=1&size=1
+https://api.rifthunt.com/cards?page=1
+https://tcgcsv.com/tcgplayer/68/groups
+https://tcgcsv.com/tcgplayer/89/groups
+https://api.tcgplayer.com/catalog/categories
+https://tcgplayer-cdn.tcgplayer.com/product/685439_in_1000x1000.jpg
+https://raw.githubusercontent.com/buhbbl/punk-records/main/english/packs.json
+https://cdn.jsdelivr.net/gh/buhbbl/punk-records@main/english/manifest.json`.split('\n');
+Promise.all(L.map(async u=>{try{const r=await fetch(u,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});const b=await r.blob();return r.status+' '+b.type+' '+b.size}catch(e){return await new Promise(k=>{const i=new Image();i.referrerPolicy='no-referrer';i.onload=()=>k('NO CORS, shows '+i.naturalWidth+'x'+i.naturalHeight);i.onerror=()=>k('NO, '+e.name);i.src=u;setTimeout(()=>k('timeout'),15000)})}})).then(r=>{o.textContent='DONE\n'+r.map((x,i)=>x+'  <- '+L[i].slice(0,110)).join('\n')})</script>
