@@ -12,7 +12,11 @@ const POP = /(?:pop|organized play) series (\d)/
 let index: { of: unknown; by: Map<string, Found[]>; sets: { key: string; id: string; name: string }[] } | null = null
 function ready() { const list = cardsNow(); if (index?.of !== list) { const by = new Map<string, Found[]>(), seen = new Map<string, { key: string; id: string; name: string }>(); for (const c of list) { const k = numKey(c.number), l = by.get(k), id = setOf(c); l ? l.push(c) : by.set(k, [c]); if (!seen.has(id)) seen.set(id, { key: squash(c.set), id, name: c.set }) } index = { of: list, by, sets: [...seen.values()] } } return index }
 /** The sets a name can mean, with the place where it was found: what comes last in the text is the most exact. */
-function setsFor(text: string): { id: string; at: number; prefix?: string }[] {
+type Told = { id: string; at: number; prefix?: string }[]
+let toldOf: unknown = null, told = new Map<string, Told>()
+/** Worked out once for each set name, until the list changes. */
+function setsFor(text: string): Told { const list = cardsNow(); if (toldOf !== list) { toldOf = list; told = new Map() } let t = told.get(text); if (!t) told.set(text, t = readSets(text)); return t }
+function readSets(text: string): Told {
   const t = plain(text).replace(/:/g, ' ').replace(/\s+/g, ' ').trim(), k = squash(text.replace(/\((jp|cn|kr)\)/ig, '')), pop = POP.exec(t), { sets } = ready(); if (!t) return []; if (pop) return [{ id: 'pop' + pop[1], at: 99 }]
   const same = sets.filter(s => s.key === k || s.key === k.replace(/^(ex|sv|sm|xy|bw|dp)(?=.{3})/, '')); const jp = /\bjp\b|\(jp\)/.test(t), also = ALSO.filter(([r, id]) => r.test(t) && (!jp || /^[A-Z]/.test(id) || !/promos/.test(t))).flatMap(([, ids, prefix]) => ids.split(',').map(id => ({ id, at: 98, prefix })))
   if (same.length) return [...same.map(s => ({ id: s.id, at: 99 })), ...also]; const inside = sets.filter(s => s.key.length > 1 && k.includes(s.key) && /[a-z]{3}|^\d{3}$/.test(s.key)).map(s => ({ id: s.id, at: Math.min(90, k.lastIndexOf(s.key) + s.key.length) }))

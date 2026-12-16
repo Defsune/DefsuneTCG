@@ -158,13 +158,18 @@ export const cash = kept1((b: Book) => {
 })
 
 // ---------------------------------------------------------------- figures of a period
-export function figures(b: Book, p: Period) {
+/** Worked out once for each period and state of the records: the reports ask for the same periods many times. */
+export function figures(b: Book, p: Period) { const m = periods(b), k = p.from + p.to; let f = m.get(k); if (!f) m.set(k, f = measure(b, p)); return f }
+const periods = kept1(() => new Map<string, ReturnType<typeof measure>>())
+/** What you hold does not depend on the period. */
+const held = kept1((b: Book) => { let stock = 0, stockCost = 0, gain = 0, noValue = 0, noCost = 0; for (const i of b.all('inventory_items')) if (HELD.includes(i.status)) { const v = b.value(i.id)?.eur_cents; if (v == null) noValue++; else stock += v; if (i.cost_is_known) { stockCost += i.total_cost_cents; if (v != null) gain += v - i.total_cost_cents } else noCost++ } return { stock, stockCost, gain, noValue, noCost } })
+function measure(b: Book, p: Period) {
   const s = saleEvents(b).filter(x => inside(x.date, p)), buys = buyEvents(b).filter(x => inside(x.date, p)), costs = costEvents(b).filter(x => inside(x.date, p)), inc = incomeEvents(b).filter(x => inside(x.date, p)), c = cash(b), moves = c.moves.filter(x => inside(x.date, p))
   let cogsLater = 0, tradeGain = 0, lost = 0; const unknown = s.flatMap(x => x.lines).filter(l => !l.known)
   for (const l of b.all('ledger_entries')) if (inside(l.posted_on, p)) { if (l.account === 'cost_of_sales' && l.transaction_id && !b.get('sales', l.transaction_id) && b.get('sales', b.get('transaction_corrections', l.transaction_id)?.original_transaction_id ?? '') === undefined && b.get('inventory_items', l.item_id)?.cost_is_known !== false) cogsLater += l.amount_cents; if (l.account === 'trade_gain') tradeGain -= l.amount_cents; if (l.account === 'write_off') lost += l.amount_cents }
   const revenue = sum(s.map(x => x.gross)), charged = sum(s.map(x => x.charged)), other = sum(inc.map(x => x.cents)), byCat = new Map<string, number>(); for (const x of costs) byCat.set(x.cat, (byCat.get(x.cat) ?? 0) + x.cents)
   const cat = (f: (k: string) => boolean) => sum([...byCat].filter(([k]) => f(k)).map(x => x[1])), realised = sum(s.flatMap(x => x.lines).filter(l => l.known).map(l => l.profit)) - cogsLater + tradeGain, soldCost = sum(s.flatMap(x => x.lines).filter(l => l.known).map(l => l.cost)) + cogsLater, general = sum(costs.filter(x => x.from === 'expense' && !x.capital).map(x => x.cents)), spent = sum(buys.map(x => x.total)), opex = sum(costs.map(x => x.cents))
-  let stock = 0, stockCost = 0, gain = 0, noValue = 0, noCost = 0; for (const i of b.all('inventory_items')) if (HELD.includes(i.status)) { const v = b.value(i.id)?.eur_cents; if (v == null) noValue++; else stock += v; if (i.cost_is_known) { stockCost += i.total_cost_cents; if (v != null) gain += v - i.total_cost_cents } else noCost++ }
+  const { stock, stockCost, gain, noValue, noCost } = held(b)
   return { income: revenue + charged + other, revenue, charged, other, opex, purchases: spent, sales: s.filter(x => x.kind === 'sale').length - s.filter(x => x.kind === 'reversal').length, realised, soldCost, roi: percent(realised, soldCost), general, lost, estimated: realised + other - general - lost, unknownLines: unknown.filter(l => l.sell > 0).length, unknownSales: sum(unknown.map(l => l.sell - l.costs)), fees: byCat.get('marketplace_fee') ?? 0, payFees: byCat.get('payment_fee') ?? 0, shipping: byCat.get('shipping') ?? 0, grading: cat(isGrading), byCat, cashIn: sum(moves.filter(x => x.cents > 0).map(x => x.cents)), cashOut: -sum(moves.filter(x => x.cents < 0).map(x => x.cents)), toReceive: sum(c.due.filter(x => x.way === 'in').map(x => x.cents)), toPay: sum(c.due.filter(x => x.way === 'out').map(x => x.cents)), unsure: c.unsure, stock, stockCost, gain, noValue, noCost, moves, events: s, buys, costs, inc, due: c.due }
 }
 export type Figures = ReturnType<typeof figures>

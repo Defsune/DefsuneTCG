@@ -29,17 +29,18 @@ if (tabs) tabs.onmessage = () => void loadSpace(space)
 export const photoRank = (r: Record<string, any>) => r.role === 'slab_front' ? -1 : r.role === 'front' ? 0 : r.role === 'reference' ? 1 : 2
 export function replay(list: Op[], start: Book) { for (const [i, o] of list.entries()) { const r = start.apply(o); if (r.status !== 'applied') throw new Error(`CHANGE_${i + 1}_${r.error_code}`) } return start }
 async function readThumbs() { const all = await device.photos(space), live = new Map(all.map(p => [p.id, p])); pictures = new Map(all.map(p => [p.sha256, p.id])); chosen = new Map(); for (const r of book.all('photos').filter(r => !r.deleted_at && r.role !== 'lot').sort((a, b) => photoRank(b) - photoRank(a))) { const p = live.get(r.id); if (p) chosen.set(r.item_id, p.thumb) } const dead = new Set([...book.all('photos'), ...book.all('receipts')].filter(r => r.deleted_at).map(r => r.id)); if (all.some(p => dead.has(p.id))) await device.dropPhotos(space, dead) }
-async function loadSpace(s: device.Space) {
+async function loadSpace(s: device.Space, kept = false) {
   space = s
   try {
     log = await device.changes(s)
     if (s === 'test') { base = (await device.getMeta<string>('test_base')) ?? ''; if (!base || !log.length) { base = today(); await device.setMeta('test_base', base) } }
     book = replay(log, s === 'test' ? demoBook(base) : new Book()); await readThumbs(); await readPictures(s); keeps = true
-  } catch (e) { if (/^CHANGE_/.test((e as Error).message)) throw e; keeps = false; base = today(); log = []; book = s === 'test' ? demoBook(base) : new Book() }
+  } catch (e) { if (kept || /^CHANGE_/.test((e as Error).message)) throw e;   // your collection exists but could not be read: say so, and never show an empty one
+    keeps = false; base = today(); log = []; book = s === 'test' ? demoBook(base) : new Book() }
   ready = true; tell()
 }
 /** Opens the area used last. Returns null the first time. */
-export async function openLast(): Promise<device.Space | null> { let s: device.Space | undefined; try { s = await device.getMeta<device.Space>('space') } catch { keeps = false } if (!s) return null; await loadSpace(s); return s }
+export async function openLast(): Promise<device.Space | null> { let s: device.Space | undefined; try { s = await device.getMeta<device.Space>('space') } catch { keeps = false } if (!s) return null; await loadSpace(s, true); return s }
 export async function openSpace(s: device.Space) { try { await device.setMeta('space', s) } catch { keeps = false } await loadSpace(s); spaceListeners.forEach(f => f()) }
 export async function resetTest() { base = today(); if (keeps) await device.replace('test', [], [], { test_base: base }); await loadSpace('test'); spaceListeners.forEach(f => f()) }
 export const testChanges = () => log.length

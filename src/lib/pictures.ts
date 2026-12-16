@@ -10,8 +10,8 @@ import * as device from './device'
 import { FINISH } from './labels'
 import { findListed } from './listed'
 import { productOf } from './products'
-import { fileOf, isGame, matchCard, printOf, urlOf, useGames } from './games'
-import { listed, pathOf, plain, useCards, type Found } from './cards'
+import { fileOf, gamesNow, isGame, matchCard, printOf, urlOf, useGames } from './games'
+import { cardsNow, listed, pathOf, plain, useCards, type Found } from './cards'
 export const CAN_DOWNLOAD = __SITE__
 const HOST = 'https://assets.tcgdex.net/', CODE: Record<string, string> = { English: 'en', Spanish: 'es', French: 'fr', German: 'de', Italian: 'it', Portuguese: 'pt', Japanese: 'ja' }
 export type Card = { game?: string; id?: string; kind: string; name: string; set: string; number: string; language: string; finish?: string; print?: string }
@@ -29,7 +29,7 @@ const tries = new Map<string, number>(), asData = (b: Blob) => new Promise<strin
 export async function repair(key: string) {
   const n = (tries.get(key) ?? 0) + 1; tries.set(key, n); if (n > 2) return
   try {
-    const p = (await device.pictures()).find(x => x.key === key); if (!p) throw new Error('GONE')
+    const p = await device.picture(key); if (!p) throw new Error('GONE')
     const big = await p.blob.arrayBuffer(), small = await p.thumb.arrayBuffer(); if (await device.sha256(big) !== p.sha256) throw new Error('BROKEN')
     const a = new Blob([big], { type: p.type }), b = new Blob([small], { type: p.thumb.type }), direct = n > 1; have.set(key, { key, size: a.size + b.size, url: direct ? await asData(a) : URL.createObjectURL(a), small: direct ? await asData(b) : URL.createObjectURL(b) })
   } catch { await device.dropPicture(key).catch(() => {}); have.delete(key); dispatchEvent(new Event('pictures-missing')) }
@@ -40,8 +40,13 @@ const foil = (v: any) => String(v.foil ?? '').replace(/[^a-z]/g, ''), NAMES = ne
 /** The special version of a card, or nothing for a normal or holo one. */
 export const special = (i: Card) => { const f = NAMES.get(i.finish ?? '') ?? i.finish ?? ''; return f in VERSION ? f : '' }
 const who = (i: Card) => [i.name, i.set, i.number, i.language, ...(special(i) ? [special(i)] : []), ...(i.print ? ['#' + i.print] : [])].join('|')
-/** Which pictures are right for a card: its own language first, then the English print of the same card. */
+/** Which pictures are right for a card: its own language first, then the English print of the same card. Worked out once per different card, until a list changes. */
 export function candidates(i: Card): string[] {
+  const c = cardsNow(), g = gamesNow(); if (knownFor[0] !== c || knownFor[1] !== g) { knownFor = [c, g]; known = new Map() }
+  const k = [i.game, i.kind, i.name, i.set, i.number, i.language, i.finish, i.print].join('|'); let l = known.get(k); if (!l) known.set(k, l = find(i)); return l
+}
+let knownFor: unknown[] = [], known = new Map<string, string[]>()
+function find(i: Card): string[] {
   const told = CODE[i.language] ?? (Object.values(CODE).includes(i.language) ? i.language : ''), open = !told && (!i.language || i.language === '—'); if (i.kind !== 'card' || i.print === 'none') return []
   if (isGame(i.game)) {
     if (i.print) { const file = fileOf(printOf(i.game, i.print, i.language)); return file ? [file] : [] }

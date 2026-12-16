@@ -99,7 +99,7 @@ function Phone() {
   const [state, set] = useState<'loading' | 'welcome' | 'open' | 'broken'>('loading')
   useEffect(() => { void openLast().then(x => { set(x ? 'open' : 'welcome'); void startCopy().catch(() => {}); preloadCards(); preloadGames(); if (x === 'real') void navigator.storage?.persist?.().catch(() => {}) }).catch(() => set('broken')) }, [])
   if (state === 'loading') return <main className="entry"><div><img className="logo" src={LOGO} alt="DEFSUNETCG" /></div></main>
-  if (state === 'broken') return <main className="entry"><div><img className="logo" src={LOGO} alt="DEFSUNETCG" /><div className="empty"><h1 style={{ fontSize: 26 }}>Your records could not be opened</h1><p>They are still stored on this phone and nothing was deleted. Don’t clear Chrome’s data. Tell Claude about this message.</p></div></div></main>
+  if (state === 'broken') return <main className="entry"><div><img className="logo" src={LOGO} alt="DEFSUNETCG" /><div className="empty"><h1 style={{ fontSize: 26 }}>Your records could not be opened</h1><p>They are still stored on this phone and nothing was deleted. Don’t clear Chrome’s data. Close the app and open it again first. If this message stays, tell Claude.</p><button className="btn primary" onClick={() => location.reload()}>Try again</button></div></div></main>
   return state === 'welcome' ? <Welcome open={() => set('open')} /> : <><Pictures /><PriceWatcher /><Shell email="" signedOut={() => {}} /></>
 }
 createRoot(document.getElementById('root')!).render(<Guard>{PREVIEW ? <Phone /> : <App />}</Guard>)

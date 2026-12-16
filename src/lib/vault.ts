@@ -1,5 +1,5 @@
 // Backups made and opened on the phone. ZIP = everything with photos and spreadsheets. JSON = everything except the photos.
-import JSZip from 'jszip'
+import { ahead, unzip, zip, type Part, type Unzipped } from './zip'
 import { Book } from './book'
 import * as device from './device'
 import { sales } from './sales'
@@ -44,39 +44,41 @@ photos/        your own photos, receipts, invoices and signed documents
 card-images/   the official picture of each card
 spreadsheets/  readable copies for a spreadsheet app. They are not used when restoring.
 `
-export async function makeBackup(kind: 'zip' | 'json'): Promise<{ name: string; data: Blob; items: number; photos: number; pictures: number }> {
+/** Tells the screen how far a long step is. */
+type Step = (done: number, of: number) => void
+export async function makeBackup(kind: 'zip' | 'json', step: Step = () => {}): Promise<{ name: string; data: Blob; items: number; photos: number; pictures: number }> {
   if (currentSpace() !== 'real') throw new Error('TEST_DATA')
   const list = [...allChanges()], pics = await device.photos('real'), d = await describe(list, pics), b = replay(list, new Book()), items = b.all('inventory_items').length
   if (kind === 'json') return { name: `defsunetcg-backup-${stamp()}.json`, data: new Blob([JSON.stringify({ ...d, photos: [] })], { type: 'application/json' }), items, photos: 0, pictures: 0 }
   const real = new Set(b.all('inventory_items').map(i => i.id)), ties = (await device.links('real')).filter(l => real.has(l.item_id)), wanted = new Set(ties.map(l => l.key)), art = (await device.pictures()).filter(p => wanted.has(p.key)), there = new Set(art.map(p => p.key))
   d.links = ties.filter(l => there.has(l.key)); d.pictures = art.map(({ key, sha256, type, width, height }) => ({ key, sha256, type, width, height, file: `card-images/${sha256}.${type.split('/')[1] ?? 'webp'}` }))
-  const z = new JSZip(); z.file('backup.json', JSON.stringify(d)); z.file('HOW TO RESTORE.txt', HOW); for (const [k, v] of Object.entries(sheets(b))) z.file(`spreadsheets/${k}.csv`, v)
-  const by = new Map(pics.map(p => [p.id, p])); for (const p of d.photos) if (!z.file(p.file)) z.file(p.file, await by.get(p.id)!.blob.arrayBuffer(), { compression: 'STORE' })
-  for (const [n, p] of d.pictures.entries()) if (!z.file(p.file)) z.file(p.file, await art[n].blob.arrayBuffer(), { compression: 'STORE' })
-  return { name: `defsunetcg-backup-${stamp()}.zip`, data: await z.generateAsync({ type: 'blob', compression: 'DEFLATE' }), items, photos: d.photos.length, pictures: d.pictures.length }
+  const parts = new Map<string, Part['data']>([['backup.json', JSON.stringify(d)], ['HOW TO RESTORE.txt', HOW], ...Object.entries(sheets(b)).map(([k, v]) => [`spreadsheets/${k}.csv`, v] as [string, string])])
+  const by = new Map(pics.map(p => [p.id, p])); for (const p of d.photos) if (!parts.has(p.file)) parts.set(p.file, by.get(p.id)!.blob)
+  for (const [n, p] of d.pictures.entries()) if (!parts.has(p.file)) parts.set(p.file, art[n].blob)
+  return { name: `defsunetcg-backup-${stamp()}.zip`, data: await zip([...parts].map(([name, data]) => ({ name, data })), n => step(n, parts.size)), items, photos: d.photos.length, pictures: d.pictures.length }
 }
 /** Reads a finished backup again and compares everything in it: the records, their figures and every photo and document. */
-export async function verifyBackup(file: Blob): Promise<{ ok: boolean; files: number }> {
+export async function verifyBackup(file: Blob, step: Step = () => {}): Promise<{ ok: boolean; files: number }> {
   try {
-    const zip = (await file.slice(0, 2).text()) === 'PK', z = zip ? await JSZip.loadAsync(await file.arrayBuffer()) : null, d: File1 = JSON.parse(z ? await z.file('backup.json')!.async('string') : await file.text()); if (d.changes.length !== d.change_count || await device.sha256(JSON.stringify(d.changes)) !== d.changes_sha256) return { ok: false, files: 0 }
+    const zipped = (await file.slice(0, 2).text()) === 'PK', z = zipped ? await unzip(file) : null, d: File1 = JSON.parse(z ? new TextDecoder().decode((await z.get('backup.json'))!) : await file.text()); if (d.changes.length !== d.change_count || await device.sha256(JSON.stringify(d.changes)) !== d.changes_sha256) return { ok: false, files: 0 }
     const b = replay(d.changes, new Book()); if (JSON.stringify(Object.entries(b.figures())) !== JSON.stringify(Object.entries(d.figures))) return { ok: false, files: 0 }; if (!z) return { ok: true, files: 0 }
-    for (const p of d.photos) { const f = z.file(p.file); if (!f || await device.sha256(await f.async('arraybuffer')) !== p.sha256) return { ok: false, files: 0 } } for (const p of d.pictures ?? []) { const f = z.file(p.file); if (!f || await device.sha256(await f.async('arraybuffer')) !== p.sha256) return { ok: false, files: 0 } }
+    const all = [...d.photos, ...d.pictures ?? []]; for await (const [p, sha, n] of ahead(all, async p => { const f = await z.get(p.file); return f ? device.sha256(f) : '' })) { if (sha !== p.sha256) return { ok: false, files: 0 }; step(n + 1, all.length) }
     return { ok: files(b).length === d.photos.length, files: d.photos.length }
   } catch { return { ok: false, files: 0 } }
 }
 /** Checks a file completely before anything changes. */
-export async function readBackup(file: Blob): Promise<Opened> {
-  const head = new Uint8Array(await file.slice(0, 2).arrayBuffer()), zipped = head[0] === 0x50 && head[1] === 0x4b; let z: JSZip | null = null, text: string
-  try { if (zipped) { z = await JSZip.loadAsync(await file.arrayBuffer()); text = await z.file('backup.json')!.async('string') } else text = await file.text() } catch { throw new Error('NOT_A_BACKUP') }
+export async function readBackup(file: Blob, step: Step = () => {}): Promise<Opened> {
+  const head = new Uint8Array(await file.slice(0, 2).arrayBuffer()), zipped = head[0] === 0x50 && head[1] === 0x4b; let z: Unzipped | null = null, text: string
+  try { if (zipped) { z = await unzip(file); text = new TextDecoder().decode((await z.get('backup.json'))!) } else text = await file.text() } catch { throw new Error('NOT_A_BACKUP') }
   let d: File1; try { d = JSON.parse(text) } catch { throw new Error('NOT_A_BACKUP') }
   if (d?.app !== 'DEFSUNETCG' || !Array.isArray(d.changes)) throw new Error('NOT_A_BACKUP')
   if (d.format !== 2) throw new Error('NEWER_BACKUP')
   if (d.changes.length !== d.change_count || await device.sha256(JSON.stringify(d.changes)) !== d.changes_sha256) throw new Error('DAMAGED_BACKUP')
   let book: Book; try { book = replay(d.changes, new Book()) } catch { throw new Error('DAMAGED_BACKUP') }
   if (JSON.stringify(Object.entries(book.figures())) !== JSON.stringify(Object.entries(d.figures))) throw new Error('DAMAGED_BACKUP')
-  const photos: device.Photo[] = []
-  for (const p of d.photos) { const f = z?.file(p.file); if (!f) throw new Error('DAMAGED_BACKUP'); const raw = await f.async('arraybuffer'); if (await device.sha256(raw) !== p.sha256) throw new Error('DAMAGED_BACKUP'); const pdf = p.type === 'application/pdf', blob = new Blob([raw], { type: p.type ?? 'image/jpeg' }), made = pdf ? await device.makeReceipt(blob) : await device.makePhoto(blob, p.item_id); photos.push({ ...made, id: p.id, item_id: p.item_id, sha256: p.sha256, width: p.width, height: p.height, blob, ...(p.type ? { type: p.type, name: p.name } : {}) }) }
-  const pictures: device.Picture[] = []; if (z) for (const p of d.pictures ?? []) { const f = z.file(p.file); if (!f) throw new Error('DAMAGED_BACKUP'); const raw = await f.async('arraybuffer'); if (await device.sha256(raw) !== p.sha256) throw new Error('DAMAGED_BACKUP'); const blob = new Blob([raw], { type: p.type }); pictures.push({ ...(await device.makePicture(p.key, blob)), sha256: p.sha256, blob }) }
+  const photos: device.Photo[] = [], total = z ? d.photos.length + (d.pictures?.length ?? 0) : 0; let seen = 0; const load = async (name: string) => { try { const f = await z?.get(name); if (f) { step(++seen, total); return f } } catch { /* below */ } throw new Error('DAMAGED_BACKUP') }
+  for await (const [, made] of ahead(d.photos, async p => { const raw = await load(p.file); if (await device.sha256(raw) !== p.sha256) throw new Error('DAMAGED_BACKUP'); const pdf = p.type === 'application/pdf', blob = new Blob([raw], { type: p.type ?? 'image/jpeg' }), thumb = pdf ? (await device.makeReceipt(blob)).thumb : await device.makeThumb(blob); return { thumb, id: p.id, item_id: p.item_id, sha256: p.sha256, width: p.width, height: p.height, blob, ...(p.type ? { type: p.type, name: p.name } : {}) } })) photos.push(made)
+  const pictures: device.Picture[] = []; if (z) for (const p of d.pictures ?? []) { const raw = await load(p.file); if (await device.sha256(raw) !== p.sha256) throw new Error('DAMAGED_BACKUP'); const blob = new Blob([raw], { type: p.type }); pictures.push({ ...(await device.makePicture(p.key, blob)), sha256: p.sha256, blob }) }
   return { data: d, book, photos, pictures, missing: files(book).length - photos.length }
 }
 /** Replaces the collection on this phone. Until the next restore, the old one can be brought back. */

@@ -34,6 +34,8 @@ export const getMeta = <T>(k: string) => tx('readonly', s => req(s('meta').get(k
 export const setMeta = (k: string, v: unknown) => tx('readwrite', async s => { v === undefined ? s('meta').delete(k) : s('meta').put(v, k) })
 export const changes = async (a: Area): Promise<Change[]> => (await tx('readonly', s => req(s('changes').getAll(range(a))))).map((r: any) => r.op)
 export const photos = async (a: Area): Promise<Photo[]> => { const l = await tx('readonly', s => req(s('photos').getAll(range(a)))) as Stored[], by = new Map(l.map(p => [p.id, p])); return l.map(({ area, same, ...p }) => ({ ...p, blob: p.blob ?? by.get(same!)?.blob })).filter((p): p is Photo => !!p.blob) }
+/** Only these photos, so one card never reads them all. */
+export const photosOf = (a: Area, ids: string[]): Promise<Photo[]> => tx('readonly', async s => { const out: Photo[] = []; for (const id of ids) { const r = await req(s('photos').get([a, id])) as Stored | undefined; if (!r) continue; const { area, same, ...p } = r, blob = p.blob ?? (same ? (await req(s('photos').get([a, same])) as Stored | undefined)?.blob : undefined); if (blob) out.push({ ...p, blob }) } return out })
 /** Adds changes after the ones this page already knows. If another tab saved something first, nothing is written. */
 export const append = (a: Area, known: number, list: Change[], files: { photo: Photo; same?: string }[] = []) => tx('readwrite', async s => {
   const last = await req(s('changes').openKeyCursor(range(a), 'prev')), n = last ? (last.key as any[])[1] as number : 0
@@ -60,6 +62,8 @@ export async function makePhoto(file: Blob, item_id: string): Promise<Photo> {
   const big = await scaled(img, 1600), small = await scaled(img, 260); let blob = await jpeg(big, .84); if (blob.size > 600_000) blob = await jpeg(big, .72); img.close()
   return { id: crypto.randomUUID(), item_id, sha256: await sha256(await blob.arrayBuffer()), width: big.width, height: big.height, blob, thumb: small.toDataURL('image/jpeg', .72), before: file.size }
 }
+/** Only the small preview, for photos that come back from a backup. */
+export async function makeThumb(file: Blob): Promise<string> { let img: ImageBitmap; try { img = await createImageBitmap(file) } catch { throw new Error('PHOTO_NOT_READ') } const c = await scaled(img, 260); img.close(); return c.toDataURL('image/jpeg', .72) }
 /** A receipt: a picture is made smaller like any photo, a PDF is kept exactly as it is. */
 export async function makeReceipt(file: Blob, name = ''): Promise<Photo> {
   if (file.type !== 'application/pdf') return { ...await makePhoto(file, ''), type: 'image/jpeg', name }
@@ -79,11 +83,17 @@ export async function makePicture(key: string, download: Blob): Promise<Picture>
 }
 export const pictures = async (): Promise<Picture[]> => { const l = await tx('readonly', s => req(s('pictures').getAll())) as Kept[], by = new Map(l.map(p => [p.key, p])); return l.map(({ same, ...p }) => ({ ...p, blob: p.blob ?? by.get(same!)?.blob })).filter((p): p is Picture => !!p.blob) }
 /** Saved once. If another card already has exactly the same picture, only a pointer is stored. */
-export const savePicture = (p: Picture) => tx('readwrite', async s => { const all = await req(s('pictures').getAll()) as Kept[], twin = all.find(x => x.sha256 === p.sha256 && x.blob && x.key !== p.key); const { blob, ...rest } = p; s('pictures').put(twin ? { ...rest, same: twin.key } : p) })
+export const savePicture = (p: Picture) => tx('readwrite', async s => {
+  if (!prints) { prints = new Map(); for (const x of await req(s('pictures').getAll()) as Kept[]) if (x.blob) prints.set(x.sha256, x.key) }
+  const k = prints.get(p.sha256), twin = k && k !== p.key ? await req(s('pictures').get(k)) as Kept | undefined : undefined, own = !(twin?.blob && twin.sha256 === p.sha256), { blob, ...rest } = p; s('pictures').put(own ? p : { ...rest, same: k }); if (own) prints.set(p.sha256, p.key)
+})
+/** Fingerprints of the saved pictures, read once. What it says is always checked again before it is used. */
+let prints: Map<string, string> | null = null
+export const picture = (key: string): Promise<Picture | undefined> => tx('readonly', async s => { const r = await req(s('pictures').get(key)) as Kept | undefined; if (!r) return undefined; const { same, ...p } = r, blob = p.blob ?? (same ? (await req(s('pictures').get(same)) as Kept | undefined)?.blob : undefined); return blob && { ...p, blob } })
 export const links = async (a: Area): Promise<Link[]> => (await tx('readonly', s => req(s('links').getAll(range(a))))).map(({ area, ...l }: any) => l)
 export const saveLinks = (a: Area, l: Link[]) => tx('readwrite', async s => { l.forEach(x => s('links').put({ area: a, ...x })) })
 export const dropLink = (a: Area, item_id: string) => tx('readwrite', async s => { s('links').delete([a, item_id]) })
-export const dropPicture = (key: string) => tx('readwrite', async s => { const all = await req(s('pictures').getAll()) as Kept[]; for (const p of all) if (p.key === key || p.same === key) s('pictures').delete(p.key) })
+export const dropPicture = (key: string) => tx('readwrite', async s => { prints = null; const all = await req(s('pictures').getAll()) as Kept[]; for (const p of all) if (p.key === key || p.same === key) s('pictures').delete(p.key) })
 /** Removes pictures that no card uses any more, for example after choosing a card and not saving it. */
 export const prunePictures = () => tx('readwrite', async s => { const all = await req(s('pictures').getAll()) as Kept[], used = new Set((await req(s('links').getAll())).map((l: any) => l.key)), keep = all.filter(p => used.has(p.key) || Date.now() - p.at < 864e5), held = new Set(keep.flatMap(p => [p.key, p.same ?? ''])); for (const p of all) if (!held.has(p.key)) s('pictures').delete(p.key) })
 /** Frees the space of photos you removed. One that another card still shares is kept. */

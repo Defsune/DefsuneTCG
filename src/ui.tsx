@@ -4,11 +4,12 @@ export const PREVIEW: boolean = __PREVIEW__
 export const LOGO: string = __LOGO__
 export const Icon = ({ d, size = 20 }: { d: string; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
 export const GO = 'M9 6l6 6-6 6'
-export const eur = (cents: number | null | undefined, sign = false) => cents == null ? '—' : (sign && cents > 0 ? '+' : '') + new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' }).format(cents / 100 + 0).replace('-', '−')
-export const short = (cents: number) => (cents < 0 ? '−' : '') + '€' + (Math.abs(cents) >= 1e6 ? (Math.abs(cents) / 1e5).toFixed(Math.abs(cents) % 1e5 ? 1 : 0) + 'k' : new Intl.NumberFormat('en-IE', { maximumFractionDigits: 0 }).format(Math.abs(cents) / 100))
+const EUR = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' }), WHOLE = new Intl.NumberFormat('en-IE', { maximumFractionDigits: 0 }), WHEN = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+export const eur = (cents: number | null | undefined, sign = false) => cents == null ? '—' : (sign && cents > 0 ? '+' : '') + EUR.format(cents / 100 + 0).replace('-', '−')
+export const short = (cents: number) => (cents < 0 ? '−' : '') + '€' + (Math.abs(cents) >= 1e6 ? (Math.abs(cents) / 1e5).toFixed(Math.abs(cents) % 1e5 ? 1 : 0) + 'k' : WHOLE.format(Math.abs(cents) / 100))
 export const perc = (p: number | null | undefined, sign = true) => p == null ? '—' : (sign && p > 0 ? '+' : '') + p.toFixed(1).replace('-', '−') + '%'
 export const tone = (v: number | null | undefined) => v == null || v === 0 ? '' : v > 0 ? 'gain' : 'loss'
-export const when = (t?: number) => t ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(t) : 'not yet'
+export const when = (t?: number) => t ? WHEN.format(t) : 'not yet'
 const date = (o: Intl.DateTimeFormatOptions) => { const f = new Intl.DateTimeFormat('en-GB', { ...o, timeZone: 'UTC' }); return (d: string) => f.format(new Date(d.slice(0, 10) + 'T00:00:00Z')) }
 export const day = date({ day: 'numeric', month: 'short', year: 'numeric' }), monthName = date({ month: 'long', year: 'numeric' }), monthShort = date({ month: 'short' })
 export const to = (id: string) => (PREVIEW ? '#view-' : '#/') + id
