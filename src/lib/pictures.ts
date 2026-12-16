@@ -35,10 +35,10 @@ export async function repair(key: string) {
   } catch { await device.dropPicture(key).catch(() => {}); have.delete(key); dispatchEvent(new Event('pictures-missing')) }
   tell()
 }
-const VERSION: Record<string, (v: any) => boolean> = { reverse_holo: v => v.type === 'reverse' && !v.foil && !v.stamp, reverse_stamped: v => v.stamp?.includes('set-logo') && !v.stamp.includes('staff'), cosmos_holo: v => foil(v) === 'cosmos' && !v.stamp, poke_ball: v => foil(v) === 'pokeball', master_ball: v => foil(v) === 'masterball', friend_ball: v => foil(v) === 'friendball', love_ball: v => foil(v) === 'loveball', quick_ball: v => foil(v) === 'quickball', dusk_ball: v => foil(v) === 'duskball', energy_symbol: v => foil(v) === 'energy', team_rocket: v => foil(v) === 'teamrocket' }
+export const VERSION: Record<string, (v: any) => boolean> = { reverse_holo: v => v.type === 'reverse' && !v.foil && !v.stamp, reverse_stamped: v => v.stamp?.includes('set-logo') && !v.stamp.includes('staff'), cosmos_holo: v => foil(v) === 'cosmos' && !v.stamp, poke_ball: v => foil(v) === 'pokeball', master_ball: v => foil(v) === 'masterball', friend_ball: v => foil(v) === 'friendball', love_ball: v => foil(v) === 'loveball', quick_ball: v => foil(v) === 'quickball', dusk_ball: v => foil(v) === 'duskball', energy_symbol: v => foil(v) === 'energy', team_rocket: v => foil(v) === 'teamrocket' }
 const foil = (v: any) => String(v.foil ?? '').replace(/[^a-z]/g, ''), NAMES = new Map(Object.entries(FINISH).map(([k, n]) => [n, k]))
 /** The special version of a card, or nothing for a normal or holo one. */
-const special = (i: Card) => { const f = NAMES.get(i.finish ?? '') ?? i.finish ?? ''; return f in VERSION ? f : '' }
+export const special = (i: Card) => { const f = NAMES.get(i.finish ?? '') ?? i.finish ?? ''; return f in VERSION ? f : '' }
 const who = (i: Card) => [i.name, i.set, i.number, i.language, ...(special(i) ? [special(i)] : []), ...(i.print ? ['#' + i.print] : [])].join('|')
 /** Which pictures are right for a card: its own language first, then the English print of the same card. */
 export function candidates(i: Card): string[] {

@@ -16,3 +16,7 @@ One Piece card numbers, names and sets come from [punk-records](https://github.c
 DEFSUNETCG was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project. One Piece cards: © Eiichiro Oda/Shueisha, Toei Animation, Bandai.
 
  Each image is downloaded by the user's own device. Pokémon and card images belong to their owners. This is an unofficial personal project.
+
+## Market research
+
+Cardmarket price guide figures for Pokémon are read by the user's own device through TCGdex, or from a price file that the user downloads from Cardmarket. eBay, ALT, Komp and Card Ladder are only opened for the user, who writes results down by hand; nothing is collected from them. Exchange rates: European Central Bank, through frankfurter.dev. This repository contains Cardmarket product numbers, and no prices.

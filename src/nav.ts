@@ -15,6 +15,7 @@ export const PAGES: Page[] = [
   p('import', 'Import', 'M12 3v11M8 10l4 4 4-4M5 14v6h14v-6M5 4h3M16 4h3'),
   p('trades', 'Trades', 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4'),
   p('history', 'Transaction History', 'M12 7v5l3 2M12 3a9 9 0 1 1-9 9M3 5v5h5'),
+  p('research', 'Market Research', 'M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM14.5 14.5L20 20M8 11l2-2 1.5 1.5L13 8'),
   p('prices', 'Price Tracking', 'M3 17l6-6 4 4 8-8M15 7h6v6', 8, 'See price history from Cardmarket, eBay, Alt, Komp and Card Ladder.'),
   p('alerts', 'Price Alerts', 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4', 8, 'Be told when a card rises above or falls below the price you choose.'),
   p('scan', 'Scan', 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M4 12h16'),
@@ -24,9 +25,9 @@ export const PAGES: Page[] = [
 const at = (...ids: string[]) => ids.map(i => PAGES.find(p => p.id === i)!)
 export const ICON = Object.fromEntries(PAGES.map(p => [p.id, p.icon]))
 /** Computer sidebar */
-export const GROUPS = [{ name: 'Overview', pages: at('home', 'analytics', 'reports') }, { name: 'Inventory', pages: at('inventory', 'sealed', 'graded', 'grading', 'import', 'collections') }, { name: 'Trading', pages: at('sell', 'listings', 'purchases', 'trades', 'history') }, { name: 'Prices', pages: at('prices', 'alerts') }, { name: 'Tools', pages: at('scan', 'calculator', 'backups', 'settings') }]
+export const GROUPS = [{ name: 'Overview', pages: at('home', 'analytics', 'reports') }, { name: 'Inventory', pages: at('inventory', 'sealed', 'graded', 'grading', 'import', 'collections') }, { name: 'Trading', pages: at('sell', 'listings', 'purchases', 'trades', 'history') }, { name: 'Prices', pages: at('research', 'prices', 'alerts') }, { name: 'Tools', pages: at('scan', 'calculator', 'backups', 'settings') }]
 /** Phone: everything that is not in the bottom bar */
-export const MORE = [{ name: 'Add many at once', pages: at('import') }, { name: 'Grading', pages: at('graded', 'grading') }, { name: 'Selling', pages: at('listings') }, { name: 'Activity', pages: at('history', 'purchases', 'trades') }, { name: 'Collection', pages: at('collections', 'sealed') }, { name: 'Prices', pages: at('prices', 'alerts') }, { name: 'Insight', pages: at('analytics', 'reports') }, { name: 'Tools', pages: at('calculator', 'backups', 'settings') }]
+export const MORE = [{ name: 'Add many at once', pages: at('import') }, { name: 'Grading', pages: at('graded', 'grading') }, { name: 'Selling', pages: at('listings') }, { name: 'Activity', pages: at('history', 'purchases', 'trades') }, { name: 'Collection', pages: at('collections', 'sealed') }, { name: 'Prices', pages: at('research', 'prices', 'alerts') }, { name: 'Insight', pages: at('analytics', 'reports') }, { name: 'Tools', pages: at('calculator', 'backups', 'settings') }]
 const ALIAS: Record<string, string> = { '': 'home', dashboard: 'home', scanner: 'scan', sales: 'sell-history', backup: 'backups' }
 export const clean = (r: string) => ALIAS[r] ?? r
 /** The menu entry a screen belongs to */
@@ -40,6 +41,7 @@ export function parent(route: string) {
   if (route.startsWith('grading-')) return 'grading'
   if (route.startsWith('graded-')) return 'graded'
   if (route.startsWith('listing-')) return 'listings'
+  if (route.startsWith('research-')) return 'research'
   if (route.startsWith('trade-')) return 'trades'
   if (route === 'open-new') return 'sealed'
   return ['sync', 'design'].includes(route) ? 'settings' : route

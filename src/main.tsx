@@ -25,6 +25,7 @@ import { openLast } from './lib/store'
 import { AddCard } from './screens/add'
 import { preloadCards, useCards } from './lib/cards'
 import { preloadGames, useGames } from './lib/games'
+import { CardReport, Research, RunPage, Sources } from './screens/research'
 import { keepPictures, startSite } from './lib/pictures'
 import { useItems } from './screens/parts'
 import { startCopy } from './lib/copy'
@@ -38,7 +39,10 @@ function Screen({ route, email, signedOut }: { route: string; email: string; sig
   if (route === 'grading-new') return <SubmissionForm key="new" />
   for (const [k, S] of [['grading-edit-', SubmissionForm], ['grading-return-', ReturnPage], ['grading-costs-', CorrectCosts], ['graded-edit-', GradedEdit], ['grading-', SubmissionPage]] as const) if (route.startsWith(k)) return <S key={route} id={route.slice(k.length)} />
   if (route.startsWith('quick-')) return <QuickSell key={rest} id={rest} />
+  if (route.startsWith('research-card-')) return <CardReport key={route} id={route.slice(14)} />
+  if (route.startsWith('research-run-')) return <RunPage key={route} id={route.slice(13)} />
   switch (route) {
+    case 'research': return <Research />; case 'research-sources': return <Sources />
     case 'home': return <Home />; case 'analytics': return <Analytics />; case 'reports': return <Reports />
     case 'inventory': return <Inventory key="cards" />; case 'sealed': return <Inventory key="sealed" sealed />; case 'scan': return <Scan />
     case 'sell': return <Sell />; case 'sell-new': return <NewSale />; case 'sell-quick': return <QuickSell />; case 'sell-select': return <Inventory key="choose" choose />; case 'sell-calculator': return <Calculator sale />; case 'sell-history': return <SalesHistory />
