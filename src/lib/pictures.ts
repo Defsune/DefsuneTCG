@@ -1,11 +1,14 @@
 // Official card pictures. Each one is downloaded once from TCGdex, saved on this phone and linked to its cards.
 // From then on only the saved copy is shown. Never a guess: expansion, number and name must all agree, or there is no picture.
 // Reverse and pattern versions that are sold as their own product have their own photo. TCGdex says which product that is, and the photo
-// comes from TCGplayer. Where a version has no photo of its own, the standard picture is shown and labelled as such.
+// comes from TCGplayer. Cards without a picture at TCGdex use the TCGplayer photo of the same print, named in their TCGdex entry or in products.ts.
+// Where a version has no photo of its own, the standard picture is shown and labelled as such.
 // Downloading works at the app's own web address. The Claude page blocks it, but still shows pictures that came in a backup.
 import { useEffect, useState } from 'react'
 import * as device from './device'
 import { FINISH } from './labels'
+import { findListed } from './listed'
+import { productOf } from './products'
 import { listed, pathOf, plain, useCards, type Found } from './cards'
 export const CAN_DOWNLOAD = __SITE__
 const HOST = 'https://assets.tcgdex.net/', CODE: Record<string, string> = { English: 'en', Spanish: 'es', French: 'fr', German: 'de', Italian: 'it', Portuguese: 'pt', Japanese: 'ja' }
@@ -37,23 +40,25 @@ const special = (i: Card) => { const f = NAMES.get(i.finish ?? '') ?? i.finish ?
 const who = (i: Card) => [i.name, i.set, i.number, i.language, ...(special(i) ? [special(i)] : [])].join('|')
 /** Which pictures are right for a card: its own language first, then the English print of the same card. */
 export function candidates(i: Card): string[] {
-  const code = CODE[i.language] ?? (Object.values(CODE).includes(i.language) ? i.language : ''); if (i.kind !== 'card' || (i.game ?? 'pokemon') !== 'pokemon' || !code) return []
-  const f = listed({ ...i, language: code }); if (!f) return []
+  const told = CODE[i.language] ?? (Object.values(CODE).includes(i.language) ? i.language : ''), open = !told && (!i.language || i.language === '—'); if (i.kind !== 'card') return []
+  if (told === 'en' || open) { const id = productOf(i); if (id) return [`t/${id}`] } if ((i.game ?? 'pokemon') !== 'pokemon' || !(told || open)) return []
+  const code = told || 'en', exact = told ? listed({ ...i, language: code }) : undefined, f = exact ?? (code === 'en' && i.name && i.number ? findListed({ ...i, language: told }).card : undefined); if (!f || (!told && f.language !== 'en')) return []
   const a = plain(i.name), b = plain(f.name); if (!a || !(a === b || a === plain(f.original) || a.includes(b) || b.includes(a))) return []
-  const v = special(i), plainOnes = (code === 'en' || code === 'ja' ? [pathOf(f, code)] : [pathOf(f, code), pathOf(f, 'en')]).filter(Boolean)
+  const v = special(i), plainOnes = (code === 'en' || code === 'ja' ? [pathOf(f, code)] : [pathOf(f, code), pathOf(f, 'en')]).filter(Boolean); if (f.language === 'en') plainOnes.push(`p/en/${f.api}`)
   return v ? [`v/${f.language}/${f.api}/${v}`, ...plainOnes] : plainOnes
 }
 export type Shown = Local & { english: boolean; standard: boolean }
-export function local(i: Card): Shown | undefined { const l = i.id ? links.get(i.id) : undefined, key = l && l.who === who(i) ? l.key : candidates(i).find(k => have.has(k)), p = key ? have.get(key) : undefined; return p && { ...p, english: /^(v\/)?en\//.test(p.key) && i.language !== 'English' && i.language !== 'en', standard: !!special(i) && !p.key.startsWith('v/') } }
+export function local(i: Card): Shown | undefined { const l = i.id ? links.get(i.id) : undefined, key = l && l.who === who(i) ? l.key : candidates(i).find(k => have.has(k)), p = key ? have.get(key) : undefined; return p && { ...p, english: /^((v|p)\/)?en\/|^t\//.test(p.key) && i.language !== 'English' && i.language !== 'en' && !!CODE[i.language], standard: !!special(i) && !p.key.startsWith('v/') } }
 /** Finds the photo of one version. It only counts when that version is a product of its own, different from the plain card. */
 async function versionPhoto(key: string): Promise<string | 'none' | 'later'> {
-  const [, language, id, version] = key.split('/'); let d: any
+  const [kind, language, id, version] = key.split('/'), photo = (p: unknown) => `https://tcgplayer-cdn.tcgplayer.com/product/${p}_in_1000x1000.jpg`; let d: any; if (kind === 't') return photo(language)
   try { const r = await fetch(`https://api.tcgdex.net/v2/${language}/cards/${encodeURIComponent(id)}`, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(20000) }); if (r.status === 404) return 'none'; if (!r.ok) return 'later'; d = await r.json() } catch { return 'later' }
-  const all: any[] = Array.isArray(d?.variants_detailed) ? d.variants_detailed : [], product = (v: any) => Number(v?.thirdParty?.tcgplayer) || 0, mine = all.filter(VERSION[version]).map(product).find(Boolean), others = new Set(all.filter(v => !VERSION[version](v)).map(product))
-  return mine && others.size && !others.has(mine) ? `https://tcgplayer-cdn.tcgplayer.com/product/${mine}_in_1000x1000.jpg` : 'none'
+  const all: any[] = Array.isArray(d?.variants_detailed) ? d.variants_detailed : [], product = (v: any) => Number(v?.thirdParty?.tcgplayer) || 0, mine = all.filter(VERSION[version] ?? (() => false)).map(product).find(Boolean), others = new Set(all.filter(v => !VERSION[version]?.(v)).map(product))
+  if (kind === 'p') { const p = product(all.find(v => !v.stamp && v.type !== 'reverse' && product(v)) ?? all.find(product)) || product(d); return p ? photo(p) : 'none' }
+  return mine && others.size && !others.has(mine) ? photo(mine) : 'none'
 }
 async function download(key: string): Promise<'saved' | 'none' | 'later'> {
-  const version = key.startsWith('v/'), from = version ? await versionPhoto(key) : `${HOST}${encodeURI(key)}/high.webp`; if (from === 'later') return 'later'; if (from === 'none') { missed(key); return 'none' }
+  const version = /^[vpt]\//.test(key), from = version ? await versionPhoto(key) : `${HOST}${encodeURI(key)}/high.webp`; if (from === 'later') return 'later'; if (from === 'none') { missed(key); return 'none' }
   let r: Response; try { r = await fetch(from, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(30000) }) } catch { return 'later' }
   if (r.status === 404 || (version && r.status === 403)) { missed(key); return 'none' } if (!r.ok) return 'later'
   try { const p = await device.makePicture(key, await r.blob()); await device.savePicture(p); add(p); full = false; return 'saved' } catch (e) { if ((e as Error).name === 'QuotaExceededError') full = true; return 'later' }
