@@ -5,13 +5,14 @@ import { KINDS, PAYMENT, SOURCES, costing, type Costing, type Kind, type Split }
 import { photos } from '../lib/device'
 import { DraftReceipts, receiptOp, setWaiting, useWaiting } from './receipts'
 import { GAME, CATEGORY, CONDITION, FINISH, LANGUAGE, SEALED, why } from '../lib/labels'
-import { COMPANIES, GRADES, Maker, RARITIES, SETS, blankEntry, entryOf, entryProblem, valueOp, type Entry } from '../lib/catalogue'
+import { COMPANIES, GRADES, Maker, RARITIES, SETS, blankEntry, entryOf, entryProblem, typed, valueOp, type Entry } from '../lib/catalogue'
 import { actAll, currentSpace, isTest, newId, today, useBook } from '../lib/store'
 import { cell } from '../lib/draft'
 import { cents, pct, type Either } from '../lib/sale'
 import { Form, Figure, Head, Icon, Note, Seg, eur, go, tone } from '../ui'
 import { Art, Picker, sub, useItems } from './parts'
-import { CardSearch, fromList } from './add'
+import { CardSearch, PrintingOf, fromList } from './add'
+import { isGame, useGames, wordsOf } from '../lib/games'
 import { EDITION } from '../lib/labels'
 import { EitherField, Money, Pick, Sum, Text } from './fields'
 
@@ -22,21 +23,22 @@ export const justAdded = (id: string) => done === id
 
 /** One form for one kind of item, with or without its price. */
 export function EntrySheet({ start, title, priced, amount = 'Price each', save, close, keepKind }: { start: Entry; title: string; priced?: boolean; amount?: string; save: (e: Entry) => Promise<string | null> | string | null | void; close: () => void; keepKind?: boolean }) {
-  const { book } = useBook(), [e, setE] = useState(start), [error, setError] = useState(''), [busy, setBusy] = useState(false), box = useRef<HTMLDialogElement>(null), set = (c: Partial<Entry>) => { setError(''); setE(o => ({ ...o, ...c })) }, card = e.kind === 'card'
+  const { book } = useBook(), [e, setE] = useState(start), [error, setError] = useState(''), [busy, setBusy] = useState(false), box = useRef<HTMLDialogElement>(null), set = (c: Partial<Entry>) => { setError(''); setE(o => ({ ...o, ...typed(o, c) })) }, card = e.kind === 'card', own = isGame(e.game); useGames()
   useEffect(() => { box.current!.showModal(); document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = '' } }, [])
   const q = e.name.trim().toLowerCase(), known = priced && q.length > 1 ? [...new Map(book.all('inventory_items').filter(i => i.item_kind === e.kind && i.status !== 'voided').map(i => { const x = entryOf(book, i.id); return [[x.name, x.set, x.number, x.language, x.finish].join('|'), x] as const })).values()].filter(x => x.name.toLowerCase().includes(q) && !(x.name === e.name && x.set === e.set && x.number === e.number)).slice(0, 3) : []
-  const sets = [...new Set([...book.all('card_sets').map(s => s.name as string), ...SETS])], places = book.all('locations').map(l => l.name as string)
+  const sets = [...new Set([...book.all('card_sets').map(s => s.name as string), ...(own ? wordsOf(e.game).sets : SETS)])], places = book.all('locations').map(l => l.name as string)
   const submit = async () => { const p = entryProblem(e, !!priced); if (p) return setError(p); if (priced && ((e.price.trim() && cents(e.price) == null) || (e.market.trim() && cents(e.market) == null))) return setError('Write the amounts like 12.50.'); setBusy(true); const r = await save(e); setBusy(false); r ? setError(r) : close() }
   return <dialog ref={box} className="sheet" aria-label={title} onCancel={x => { x.preventDefault(); close() }}><div className="sheethead"><div className="row between"><h2>{title}</h2><button type="button" className="btn quiet" onClick={close}>Cancel</button></div></div>
     <Form className="sheetbody stack formpad" send={() => { void submit() }}>
       {!keepKind && <Seg label="Type of item" value={e.kind} set={k => set({ kind: k, finish: k === 'card' ? 'holo' : 'normal' })} options={[['card', 'Card'], ['sealed', 'Sealed']]} />}
       <Pick label="Game" value={e.game} set={v => set({ game: v })} options={Object.entries(GAME)} />
-      {card && priced && e.game === 'pokemon' && !e.name && <CardSearch pick={c => set(fromList(c))} />}
+      {card && priced && e.game !== 'other' && !e.name && <CardSearch key={e.game} game={e.game} pick={c => set(fromList(c))} />}
       <label className="field">Name<input value={e.name} onChange={x => set({ name: x.target.value })} autoComplete="off" autoCapitalize="words" placeholder={card ? 'For example, Charizard ex' : 'For example, 151 Booster Bundle'} /></label>
-      {known.length > 0 && <div className="stack tight"><span className="small muted">You have entered before</span>{known.map((k, n) => <button key={n} type="button" className="chip left" onClick={() => set({ name: k.name, set: k.set, setCode: k.setCode, setTotal: k.setTotal, number: k.number, language: k.language, finish: k.finish, edition: k.edition, rarity: k.rarity, sealedType: k.sealedType })}>{k.name}<span className="slate"> {[k.set, k.number, k.language !== 'en' && LANGUAGE[k.language]].filter(Boolean).join(' · ')}</span></button>)}</div>}
+      {known.length > 0 && <div className="stack tight"><span className="small muted">You have entered before</span>{known.map((k, n) => <button key={n} type="button" className="chip left" onClick={() => set({ name: k.name, set: k.set, setCode: k.setCode, setTotal: k.setTotal, number: k.number, language: k.language, finish: k.finish, edition: k.edition, rarity: k.rarity, game: k.game, print: k.print, variant: k.variant, type: k.type, sealedType: k.sealedType })}>{k.name}<span className="slate"> {[k.set, k.number, k.language !== 'en' && LANGUAGE[k.language]].filter(Boolean).join(' · ')}</span></button>)}</div>}
       <div className="two"><label className="field">Expansion<input list="sets" value={e.set} onChange={x => set({ set: x.target.value, setCode: '', setTotal: 0 })} autoComplete="off" /><datalist id="sets">{sets.map(s => <option key={s} value={s} />)}</datalist></label>{card ? <Text label="Number" value={e.number} set={v => set({ number: v })} placeholder="199/165" /> : <Pick label="Product" value={e.sealedType} set={v => set({ sealedType: v })} options={Object.entries(SEALED)} />}
-        <Pick label="Language" value={e.language} set={v => set({ language: v })} any={start.language ? undefined : 'Not set'} options={Object.entries(LANGUAGE)} />{card && <><Pick label="Finish" value={e.finish} set={v => set({ finish: v })} any={start.finish ? undefined : 'Not set'} options={Object.entries(FINISH)} /><Pick label="Edition" value={e.edition || 'unlimited'} set={v => set({ edition: v })} options={Object.entries(EDITION)} /></>}</div>
-      {card && <><label className="field">Rarity<input list="rarities" value={e.rarity} onChange={x => set({ rarity: x.target.value })} autoComplete="off" placeholder="Optional" /><datalist id="rarities">{RARITIES.map(s => <option key={s} value={s} />)}</datalist></label>
+        <Pick label="Language" value={e.language} set={v => set({ language: v })} any={start.language ? undefined : 'Not set'} options={Object.entries(LANGUAGE)} />{card && <><Pick label="Finish" value={e.finish} set={v => set({ finish: v })} any={start.finish && !own ? undefined : 'Not set'} options={Object.entries(FINISH)} /><Pick label="Edition" value={own ? e.edition : e.edition || 'unlimited'} set={v => set({ edition: v })} any={own ? 'Not set' : undefined} options={Object.entries(EDITION)} /></>}</div>
+      {card && <PrintingOf e={e} put={set} />}
+      {card && <><label className="field">Rarity<input list="rarities" value={e.rarity} onChange={x => set({ rarity: x.target.value })} autoComplete="off" placeholder="Optional" /><datalist id="rarities">{(own ? wordsOf(e.game).rarities : RARITIES).map(s => <option key={s} value={s} />)}</datalist></label>
         <Seg label="Graded or not" value={e.graded ? 'y' : 'n'} set={v => set({ graded: v === 'y' })} options={[['n', 'Raw card'], ['y', 'Graded']]} />
         {e.graded ? <><div className="two"><Pick label="Company" value={e.company} set={v => set({ company: v })} options={COMPANIES.map(c => [c, c] as const)} /><Pick label="Grade" value={e.grade} set={v => set({ grade: v })} options={GRADES.map(c => [c, c] as const)} /></div><Text label="Certificate number" value={e.cert} set={v => set({ cert: v })} placeholder="Optional" /></> : <Pick label="Condition" value={e.condition} set={v => set({ condition: v })} any={start.condition ? undefined : 'Not set'} options={Object.entries(CONDITION)} />}</>}
       {priced && <div className="two">{amount && <Money label={amount} value={e.price} set={v => set({ price: v })} />}<Money label="Market value" value={e.market} set={v => set({ market: v })} hint="Today, if you know it" /><label className="field">Copies<input inputMode="numeric" value={e.qty} onChange={x => set({ qty: x.target.value })} /><span className="hint">Each copy gets its own record</span></label></div>}

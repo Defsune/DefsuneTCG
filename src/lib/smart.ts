@@ -3,7 +3,8 @@
 import { cents } from './sale'
 import { CONDITION, EDITION, FINISH, GAME, LANGUAGE, SEALED } from './labels'
 import { COMPANIES, GRADES, SETS } from './catalogue'
-import { cardsNow, plain } from './cards'
+import { cardsNow, plain, type Found } from './cards'
+import { gamesNow, isGame, setWords, matchCard, type Answer } from './games'
 import { findListed } from './listed'
 import { STAGE } from './grading'
 import { fromSerial, type Block, type Cell, type Opened } from './read'
@@ -113,22 +114,43 @@ export type Rec = { id: string; from: string; raw: string; table?: string; f: Re
 export type Group = { id: string; kind: 'grading' | 'purchases'; f: Record<string, string>; bad: Record<string, string>; warn: string[]; split: 'equal' | 'declared' | 'fees' | 'manual'; own: Record<string, Partial<Record<string, string>>>; again?: boolean }
 export type Table = { id: string; where: string; head: string[]; sample: string[]; map: (Field | '' | 'ignore')[]; guessed: boolean }
 export type Session = { id: string; dest: Dest; name: string; format: string; hash: string; at: string; game: string; opened: Opened; tables: Table[]; recs: Rec[]; groups: Group[]; notes: string[]; step: 'review' | 'done' }
-const NUMBER = /(?:^|[\s(#])((?:[A-Z]{1,5}\d{0,3}-\d{1,3}[a-z]?(?:\/\d{1,3})?)|(?:[A-Z]{0,4}\d{1,4}[a-z]?\/[A-Z]{0,4}\d{1,4})|(?:(?:SWSH|SVP|SM|XY|BW|TG|GG|SV)\s?\d{1,3})|(?:#\s?\d{1,4}[a-z]?))(?=$|[\s),.])/
-const gameOfNumber = (n: string) => /^(OP|ST|EB|PRB)\d{2}-\d{3}/i.test(n) || /^P-\d{3}$/i.test(n) ? 'one_piece' : /^(OGN|OGS|SFD)-\d{1,3}/i.test(n) ? 'riftbound' : ''
+const NUMBER = /(?:^|[\s(#])((?:[A-Z]{1,5}\d{0,3}-\d{1,3}(?:_[pr]\d{1,2}|[a-z*])?(?:\/\d{1,3})?)|(?:[A-Z]{0,4}\d{1,4}[a-z*]?\/[A-Z]{0,4}\d{1,4})|(?:(?:SWSH|SVP|SM|XY|BW|TG|GG|SV)\s?\d{1,3})|(?:#\s?\d{1,4}[a-z]?))(?=$|[\s),.])/
+const gameOfNumber = (n: string) => /^(OP|ST|EB|PRB)\d{2}-\d{3}/i.test(n) || /^P-\d{3}$/i.test(n) ? 'one_piece' : /^(OGN|OGS|SFD|UNL|VEN|RAD)-(R|T|SP)?\d{1,3}/i.test(n) ? 'riftbound' : ''
 const merge = (r: Rec, f: string, x: Read) => {
   const put = (k: string, v: string) => { if (k === 'note') { r.f.notes = [r.f.notes, v].filter(Boolean).join('. '); return } if (!r.f[k]) r.f[k] = v }
   if (x.bad) { r.f[f] = x.v; r.bad[f] = x.bad } else if (x.v) f === 'notes' ? put('note', x.v) : r.f[f] = x.v; if (x.warn) r.warn.push(x.warn); for (const [k, v] of Object.entries(x.also ?? {})) if (v) put(k, v)
 }
+/** What is kept about the printing that was found or chosen: who decided it, its code and version. */
+const PICKED = ['by', 'print', 'version', 'ctype']
+const answers = new WeakMap<object, { a: unknown; b: unknown; v: Answer }>()
+/** What the card lists say about one record. */
+export function matchOf(r: Rec): Answer { const f = r.f; if (f.kind === 'sealed' || !f.name) return { options: [] }; const old = answers.get(f); if (old && old.a === cardsNow() && old.b === gamesNow()) return old.v; const v = matchCard({ game: f.game || (f.by ? 'pokemon' : 'unknown'), name: f.name, number: f.number ?? '', set: f.set, language: f.language, rarity: f.rarity, print: f.by === 'none' ? undefined : f.print }); answers.set(f, { a: cardsNow(), b: gamesNow(), v }); return v }
+export type Matched = 'ok' | 'check' | 'none' | 'unknown'
+/** ok: one card for certain, or the one you confirmed. check: you have to choose. none: you said it is not in the list. */
+export const matched = (r: Rec): Matched => { if (r.f.by === 'none') return 'none'; const m = matchOf(r); return m.sure ? 'ok' : m.options.length ? 'check' : 'unknown' }
+export const cardOf = (r: Rec) => r.f.by === 'none' ? undefined : matchOf(r).sure
+/** You confirm a printing, or say that the card is none of them. What your list said about the name stays in the notes. */
+export function choose(r: Rec, c: Found | null): Rec {
+  const f = { ...r.f }, filled = new Set(r.filled); for (const k of PICKED) delete f[k]; if (!c) return { ...r, f: { ...f, by: 'none', print: 'none' } }
+  const put = (k: string, v: string, over = true) => { if (v && f[k] !== v && (over || !f[k] || filled.has(k))) { f[k] = v; filled.add(k) } }, short = (s: string) => plain(s.replace(/\([^)]*\)?/g, '')).replace(/[^\p{L}\d]/gu, '')
+  if (short(f.name ?? '') !== short(c.name)) { if (f.name) f.notes = [`Your list says: ${f.name}`, f.notes].filter(Boolean).join('. '); put('name', c.name) } put('game', c.game ?? 'pokemon'); put('number', c.number); put('set', c.set); put('rarity', c.rarity, false); if (c.language === 'ja') put('language', 'ja'); else put('language', 'en', f.language === 'ja')
+  const bad = { ...r.bad }; for (const k of ['game', 'name', 'set', 'number']) delete bad[k]; return { ...r, bad, filled: [...filled], f: { ...f, code: c.code, setTotal: String(c.total || ''), by: 'you', ...(c.print ? { print: c.print } : {}), ...(c.variant ? { version: c.variant } : {}), ...(c.type ? { ctype: c.type } : {}) } }
+}
 /** Corrects or fills one field by hand. */
-export function setField(r: Rec, f: string, value: string): Rec { const n: Rec = { ...r, f: { ...r.f }, bad: { ...r.bad }, filled: r.filled.filter(x => x !== f) }; delete n.bad[f]; if (!value.trim()) { delete n.f[f]; return n } const kind = (FIELDS as any)[f]?.kind; if (['money', 'date', 'qty'].includes(kind)) { const x = readValue(f, value); n.f[f] = x.bad ? value : value.trim(); if (x.bad) n.bad[f] = x.bad } else n.f[f] = value; if (f === 'company' && value) delete n.f.raw; return n }
+export function setField(r: Rec, f: string, value: string): Rec { const n: Rec = { ...r, f: { ...r.f }, bad: { ...r.bad }, filled: r.filled.filter(x => x !== f) }; delete n.bad[f]; if (!value.trim()) { delete n.f[f]; if (['name', 'number', 'set', 'game'].includes(f)) for (const k of PICKED) delete n.f[k]; return n } const kind = (FIELDS as any)[f]?.kind; if (['money', 'date', 'qty'].includes(kind)) { const x = readValue(f, value); n.f[f] = x.bad ? value : value.trim(); if (x.bad) n.bad[f] = x.bad } else n.f[f] = value; if (n.f[f] !== r.f[f] && (['name', 'number', 'set', 'game'].includes(f) || (f === 'language' && (value === 'ja') !== (r.f.language === 'ja')))) for (const k of PICKED) delete n.f[k]; if (f === 'company' && value) delete n.f.raw; return n }
 
-let sets: { of: unknown; names: Map<string, string> } | null = null
+let sets: { of: unknown; too: unknown; names: Map<string, string> } | null = null
 /** The sets of the built-in Pokémon list, by name or code. */
-function known() { const list = cardsNow(); if (sets?.of !== list) { const names = new Map<string, string>(); for (const s of SETS) names.set(plain(s), s); for (const c of list) { names.set(plain(c.set), c.set); if (c.code) names.set(plain(c.code), c.set) } sets = { of: list, names } } return sets }
+function known() { const list = cardsNow(); if (sets?.of !== list || sets.too !== gamesNow()) { const names = new Map<string, string>(); for (const s of SETS) names.set(plain(s), s); for (const c of list) { names.set(plain(c.set), c.set); if (c.code) names.set(plain(c.code), c.set) } for (const [w, name] of setWords()) if (!names.has(plain(w))) names.set(plain(w), name); sets = { of: list, too: gamesNow(), names } } return sets }
 export const num = (n: string) => plain(n.split('/')[0]).replace(/\s|^#/g, '').replace(/^0+(?=\d)/, ''), setName = (t: string) => known().names.get(plain(t))
 /** Completes set, number and rarity from the card list, only when exactly one card has that name, number and set. */
 function complete(r: Rec, maker: Maker1) {
-  const f = r.f; if (!f.name || f.kind === 'sealed' || (f.game && f.game !== 'pokemon') || !f.number) return
+  const f = r.f; if (!f.name || f.kind === 'sealed') return
+  if (isGame(f.game) || (!f.game && f.number)) for (const g of f.game ? [f.game] : ['one_piece', 'riftbound']) {
+    const { sure: c, clash } = matchCard({ game: g, name: f.name, number: f.number ?? '', set: f.set, language: f.language, rarity: f.rarity }, maker === 'collectr'); if (clash && f.game) r.warn.push(`In the card list, ${clash.number} is ${clash.name}. Check the name or number.`); if (!c) continue
+    const put = (k: string, v: string) => { if (v && !f[k]) { f[k] = v; r.filled.push(k) } }; put('game', g); put('set', c.set); put('rarity', c.rarity); if (!f.number.includes('/') && c.number.includes('/')) { f.number = c.number; r.filled.push('number') } f.code = c.code; f.setTotal = String(c.total || ''); Object.assign(f, { by: 'auto', print: c.print, ...(c.variant ? { version: c.variant } : {}), ...(c.type ? { ctype: c.type } : {}) }); return
+  }
+  if ((f.game && f.game !== 'pokemon') || !f.number) return
   const { card, other, ja, renumbered, maybe } = findListed({ name: f.name, number: f.number, set: f.set, language: f.language ?? '' })
   if (!card) { if (ja && maker && !f.language) { f.language = 'ja'; r.filled.push('language') } if (other && f.game === 'pokemon' && !f.name.toLowerCase().includes(other.name.toLowerCase().split(' ')[0])) r.warn.push(`In the card list, ${other.number} in ${other.set} is ${other.name}. ${maybe ? `${maybe.name} ${maybe.number} is in ${maybe.set}. Check the set.` : 'Check the name or number.'}`); return }
   const put = (k: string, v: string) => { if (v && f[k] !== v) { f[k] = v; r.filled.push(k) } }; if (!f.game) put('game', 'pokemon'); if (card.language === 'en' || !f.set) put('set', card.set); if (!f.rarity) put('rarity', /promos/i.test(card.set) ? 'Promo' : card.rarity); if (!renumbered && (card.number.includes('/') || !f.number.includes('/'))) put('number', card.number); f.code = card.code; f.setTotal = String(card.total || '')

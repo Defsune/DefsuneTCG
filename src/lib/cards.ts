@@ -2,7 +2,7 @@
 // It is stored on the phone after the first opening, so searching works without internet.
 import { useEffect, useState } from 'react'
 import * as device from './device'
-export type Found = { key: string; name: string; original: string; set: string; code: string; total: number; number: string; rarity: string; finish: string; language: 'en' | 'ja'; year: string; text: string; image: string; api: string }
+export type Found = { key: string; name: string; original: string; set: string; code: string; total: number; number: string; rarity: string; finish: string; language: 'en' | 'ja'; year: string; text: string; image: string; api: string; type?: string; game?: 'one_piece' | 'riftbound'; print?: string; variant?: string }
 type Raw = { v: string; r: string[]; s: { i: string; e: string; n: string; c: string; l: 'en' | 'ja'; d: string; o: number; k: [string, string, number, number, string?][] }[] }
 let list: Found[] = [], state: 'loading' | 'ready' | 'missing' = 'loading', started = false, date = ''
 const ls = new Set<() => void>()
@@ -12,7 +12,7 @@ function use(raw: Raw) {
   const out: Found[] = []
   for (const s of raw.s) for (const [id, name, r, fin, species] of s.k) {
     const own = /^\d+$/.test(id), n = own ? s.o ? `${id}/${String(s.o).padStart(/^0/.test(id) || s.d >= '2020-02' ? 3 : 1, '0')}` : id : id, shown = s.l === 'ja' ? english(species ?? '', name) : name
-    out.push({ key: `${s.l}-${s.i}-${id}`, name: shown, original: s.l === 'ja' ? name : '', set: s.n, code: s.c, total: s.o, number: n, rarity: raw.r[r], finish: fin & 1 ? 'normal' : fin & 2 ? 'holo' : fin & 4 ? 'reverse_holo' : 'normal', language: s.l, year: s.d.slice(0, 4), image: `${s.e}/${pictureSet(s.i)}/${id}`, api: `${s.i}-${id}`, text: plain(`${shown} ${s.l === 'ja' ? name : ''} ${s.n} ${s.c}`) })
+    out.push({ key: `${s.l}-${s.i}-${id}`, name: shown, original: s.l === 'ja' ? name : '', set: s.n, code: s.c, total: s.o, number: n, rarity: raw.r[r], type: fin & 16 ? 'Trainer' : fin & 32 ? 'Energy' : 'Pokémon', finish: fin & 1 ? 'normal' : fin & 2 ? 'holo' : fin & 4 ? 'reverse_holo' : 'normal', language: s.l, year: s.d.slice(0, 4), image: `${s.e}/${pictureSet(s.i)}/${id}`, api: `${s.i}-${id}`, text: plain(`${shown} ${s.l === 'ja' ? name : ''} ${s.n} ${s.c}`) })
   }
   list = out; date = raw.v; state = 'ready'; ls.forEach(f => f())
 }
@@ -28,16 +28,16 @@ export const preloadCards = () => void start()
 /** Waits until the list can be used, but never longer than a few seconds. */
 export const cardsReady = async () => { void start(); for (let i = 0; i < 80 && state === 'loading'; i++) await new Promise(r => setTimeout(r, 100)) }
 /** "charizard 199", "199/165", "umbreon evolving", "mew 151 205": words match the name or set, numbers match the collector number. */
-export function findCards(q: string, max = 40): Found[] {
+export function findCards(q: string, max = 40, from = list): Found[] {
   const words = plain(q).split(' ').filter(Boolean); if (!words.length || plain(q).length < 2) return []
   const numbers = words.filter(w => /\d/.test(w)), strip = (s: string) => s.toLowerCase().replace(/^0+(?=\d)/, ''), hits: [number, Found][] = []
-  const own = (c: Found, w: string) => { const [a, b] = w.split('/'), [x, y = ''] = c.number.split('/'); return strip(a) === strip(x) && (!b || strip(b) === strip(y)) }
-  for (const c of list) {
+  const own = (c: Found, w: string) => { const [a, b] = w.split('/'), [x, y = ''] = c.number.split('/'); return [x, ...(c.game ? [x.replace(/^.*-/, ''), `${c.code}-${x}`, c.print!, ...(c.game === 'riftbound' ? [x.replace(/[a-z*]$/, ''), c.print!.replace(/[a-z*]$/, '')] : [])] : [])].some(k => strip(a) === strip(k)) && (!b || strip(b) === strip(y)) }
+  for (const c of from) {
     let score = 0, ok = true
     for (const w of words) { const num = /\d/.test(w); if (num && own(c, w)) { score += 6; continue } if (w.includes('/')) { ok = false; break } const at = c.text.indexOf(w); if (at < 0 || (num && numbers.length === 1 && words.length === 1 && !plain(c.set).startsWith(w))) { ok = false; break } score += at === 0 ? 4 : c.text[at - 1] === ' ' ? 2 : num ? -2 : 0 }
     if (ok) hits.push([score + (c.language === 'en' ? 3 : 0) + (plain(c.name) === words.filter(w => !/\d/.test(w)).join(' ') ? 3 : 0), c])
   }
-  return hits.sort((a, b) => b[0] - a[0] || b[1].year.localeCompare(a[1].year)).slice(0, max).map(x => x[1])
+  return hits.sort((a, b) => b[0] - a[0] || Number(!!a[1].variant) - Number(!!b[1].variant) || b[1].year.localeCompare(a[1].year)).slice(0, max).map(x => x[1])
 }
 
 /** TCGdex keeps the pictures of Galarian Gallery, Trainer Gallery and Shiny Vault cards under their parent expansion. */

@@ -9,4 +9,10 @@ A Pokémon TCG inventory and collection manager that runs entirely in the browse
 
 Build with `node build.mjs --site`. Run `node tools/check-public.mjs .` before publishing: it stops if a backup, photo, key or e-mail address is present.
 
-Card data and images come from [TCGdex](https://github.com/tcgdex/cards-database) (data: MIT). Photos of special reverse versions come from TCGplayer. Each image is downloaded by the user's own device. Pokémon and card images belong to their owners. This is an unofficial personal project.
+Card data and images come from [TCGdex](https://github.com/tcgdex/cards-database) (data: MIT). Photos of special reverse versions come from TCGplayer.
+
+One Piece card numbers, names and sets come from [punk-records](https://github.com/buhbbl/punk-records), a copy of the official card lists. Riftbound ones come from [riftbound-card-data](https://github.com/Dystorted888/riftbound-card-data), taken from Riot's public card gallery. Pictures of both games are loaded from DotGG, an unofficial fan site, and are not stored in this repository.
+
+DEFSUNETCG was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project. One Piece cards: © Eiichiro Oda/Shueisha, Toei Animation, Bandai.
+
+ Each image is downloaded by the user's own device. Pokémon and card images belong to their owners. This is an unofficial personal project.
