@@ -18,8 +18,10 @@ export const PAGES: Page[] = [
   p('trades', 'Trades', 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4'),
   p('history', 'Transaction History', 'M12 7v5l3 2M12 3a9 9 0 1 1-9 9M3 5v5h5'),
   p('research', 'Market Research', 'M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM14.5 14.5L20 20M8 11l2-2 1.5 1.5L13 8'),
-  p('prices', 'Price Tracking', 'M3 17l6-6 4 4 8-8M15 7h6v6', 8, 'See price history from Cardmarket, eBay, Alt, Komp and Card Ladder.'),
-  p('alerts', 'Price Alerts', 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4', 8, 'Be told when a card rises above or falls below the price you choose.'),
+  p('portfolio', 'Portfolio', 'M4 20h16M4 16l5-5 4 3 7-8M16 6h4v4'),
+  p('watchlist', 'Watchlist', 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'),
+  p('prices', 'Price Tracking', 'M3 17l6-6 4 4 8-8M15 7h6v6'),
+  p('alerts', 'Price Alerts', 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4'),
   p('finance', 'Financial Dashboard', 'M4 19h16M6 16V9M11 16V5M16 16v-5M20 8l-4-4-5 3-5-1'),
   p('reconcile', 'Inventory Reconciliation', 'M4 6h9M4 12h6M4 18h6M14 15l2.500 2.500L21 12M17 6h3'),
   p('cash', 'Cash Tracker', 'M3 7h18v11H3zM12 10a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM6 10v.01M18 15v.01'),
@@ -37,9 +39,9 @@ export const PAGES: Page[] = [
 const at = (...ids: string[]) => ids.map(i => PAGES.find(p => p.id === i)!)
 export const ICON = Object.fromEntries(PAGES.map(p => [p.id, p.icon]))
 /** Computer sidebar */
-export const GROUPS = [{ name: 'Overview', pages: at('home', 'analytics', 'reports') }, { name: 'Inventory', pages: at('inventory', 'sealed', 'graded', 'grading', 'import', 'collections') }, { name: 'Trading', pages: at('sell', 'listings', 'bulk', 'lot-builder', 'purchases', 'trades', 'history') }, { name: 'Private', pages: at('cash') }, { name: 'Accounting', pages: at('finance', 'reconcile', 'expenses', 'income', 'invoices', 'contacts', 'opening-stock', 'accountant', 'tax-settings') }, { name: 'Prices', pages: at('research', 'prices', 'alerts') }, { name: 'Tools', pages: at('scan', 'calculator', 'backups', 'settings') }]
+export const GROUPS = [{ name: 'Overview', pages: at('home', 'analytics', 'reports') }, { name: 'Inventory', pages: at('inventory', 'sealed', 'graded', 'grading', 'import', 'collections') }, { name: 'Trading', pages: at('sell', 'listings', 'bulk', 'lot-builder', 'purchases', 'trades', 'history') }, { name: 'Private', pages: at('cash') }, { name: 'Accounting', pages: at('finance', 'reconcile', 'expenses', 'income', 'invoices', 'contacts', 'opening-stock', 'accountant', 'tax-settings') }, { name: 'Prices', pages: at('portfolio', 'prices', 'watchlist', 'alerts', 'research') }, { name: 'Tools', pages: at('scan', 'calculator', 'backups', 'settings') }]
 /** Phone: everything that is not in the bottom bar */
-export const MORE = [{ name: 'Accounting', pages: at('finance', 'reconcile', 'accountant', 'expenses', 'invoices', 'income', 'contacts', 'opening-stock', 'tax-settings') }, { name: 'Private, only for you', pages: at('cash') }, { name: 'Add many at once', pages: at('import') }, { name: 'Grading', pages: at('graded', 'grading') }, { name: 'Selling', pages: at('listings', 'bulk', 'lot-builder') }, { name: 'Activity', pages: at('history', 'purchases', 'trades') }, { name: 'Collection', pages: at('collections', 'sealed') }, { name: 'Prices', pages: at('research', 'prices', 'alerts') }, { name: 'Insight', pages: at('analytics', 'reports') }, { name: 'Tools', pages: at('calculator', 'backups', 'settings') }]
+export const MORE = [{ name: 'Portfolio and prices', pages: at('portfolio', 'prices', 'watchlist', 'alerts', 'research') }, { name: 'Accounting', pages: at('finance', 'reconcile', 'accountant', 'expenses', 'invoices', 'income', 'contacts', 'opening-stock', 'tax-settings') }, { name: 'Private, only for you', pages: at('cash') }, { name: 'Add many at once', pages: at('import') }, { name: 'Grading', pages: at('graded', 'grading') }, { name: 'Selling', pages: at('listings', 'bulk', 'lot-builder') }, { name: 'Activity', pages: at('history', 'purchases', 'trades') }, { name: 'Collection', pages: at('collections', 'sealed') }, { name: 'Insight', pages: at('analytics', 'reports') }, { name: 'Tools', pages: at('calculator', 'backups', 'settings') }]
 const ALIAS: Record<string, string> = { '': 'home', dashboard: 'home', scanner: 'scan', sales: 'sell-history', backup: 'backups' }
 export const clean = (r: string) => ALIAS[r] ?? r
 /** The menu entry a screen belongs to */
@@ -62,6 +64,7 @@ export function parent(route: string) {
   if (route.startsWith('bulk-')) return 'bulk'
   if (route === 'lot-select') return 'lot-builder'
   if (route.startsWith('research-')) return 'research'
+  if (route.startsWith('price-')) return 'prices'
   if (route.startsWith('trade-')) return 'trades'
   if (route === 'open-new') return 'sealed'
   return ['sync', 'design'].includes(route) ? 'settings' : route

@@ -16,6 +16,7 @@ import { History, TxPage } from './screens/history'
 import { Backup, Design, More, Settings, SyncCentre, SyncPill } from './screens/system'
 import { BulkCreator, BulkEdit, BulkSelect, LotBuilder, LotSelect } from './screens/bulk'
 import { ContactPage, Contacts, Expenses, Finance, IncomeList, IncomePage, NewExpense, OpeningStock, Review, TaxSettings } from './screens/finance'
+import { Alerts, Portfolio, PriceCard, PriceWatcher, Prices, Watchlist } from './screens/portfolio'
 import { Reconcile, ReconcileReports } from './screens/reconcile'
 import { CashTracker } from './screens/cash'
 import { Accountant, InvoiceNew, InvoicePage, Invoices } from './screens/invoices'
@@ -45,6 +46,7 @@ function Screen({ route, email, signedOut }: { route: string; email: string; sig
   if (route === 'grading-new') return <SubmissionForm key="new" />
   for (const [k, S] of [['grading-edit-', SubmissionForm], ['grading-return-', ReturnPage], ['grading-costs-', CorrectCosts], ['graded-edit-', GradedEdit], ['grading-', SubmissionPage]] as const) if (route.startsWith(k)) return <S key={route} id={route.slice(k.length)} />
   if (route.startsWith('quick-')) return <QuickSell key={rest} id={rest} />
+  if (route.startsWith('price-')) return <PriceCard key={route} r={route.slice(6)} />
   if (route.startsWith('research-card-')) return <CardReport key={route} id={route.slice(14)} />
   if (route.startsWith('research-run-')) return <RunPage key={route} id={route.slice(13)} />
   switch (route) {
@@ -54,7 +56,7 @@ function Screen({ route, email, signedOut }: { route: string; email: string; sig
     case 'sell': return <Sell />; case 'sell-new': return <NewSale />; case 'sell-quick': return <QuickSell />; case 'sell-select': return <Inventory key="choose" choose />; case 'sell-calculator': return <Calculator sale />; case 'sell-history': return <SalesHistory />
     case 'graded': return <GradedCards />; case 'graded-new': return <GradedNew />; case 'grading': return <Submissions />
     case 'import': return <Import />; case 'import-quick': return <Import quick />; case 'import-history': return <ImportHistory />
-    case 'reconcile': return <Reconcile />; case 'reconcile-reports': return <ReconcileReports />; case 'cash': return <CashTracker />; case 'finance': return <Finance />; case 'finance-review': return <Review />; case 'expenses': return <Expenses />; case 'income': return <IncomeList />; case 'contacts': return <Contacts />; case 'opening-stock': return <OpeningStock />; case 'tax-settings': return <TaxSettings />; case 'invoices': return <Invoices />; case 'accountant': return <Accountant />; case 'bulk': return <BulkCreator />; case 'bulk-select': return <BulkSelect />; case 'lot-select': return <LotSelect />; case 'lot-builder': return <LotBuilder />; case 'bulk-edit': return <BulkEdit />; case 'listings': return <Listings />; case 'listing-new': return <NewListing />; case 'listing-markets': return <Marketplaces />
+    case 'portfolio': return <Portfolio />; case 'prices': return <Prices />; case 'watchlist': return <Watchlist />; case 'alerts': return <Alerts />; case 'reconcile': return <Reconcile />; case 'reconcile-reports': return <ReconcileReports />; case 'cash': return <CashTracker />; case 'finance': return <Finance />; case 'finance-review': return <Review />; case 'expenses': return <Expenses />; case 'income': return <IncomeList />; case 'contacts': return <Contacts />; case 'opening-stock': return <OpeningStock />; case 'tax-settings': return <TaxSettings />; case 'invoices': return <Invoices />; case 'accountant': return <Accountant />; case 'bulk': return <BulkCreator />; case 'bulk-select': return <BulkSelect />; case 'lot-select': return <LotSelect />; case 'lot-builder': return <LotBuilder />; case 'bulk-edit': return <BulkEdit />; case 'listings': return <Listings />; case 'listing-new': return <NewListing />; case 'listing-markets': return <Marketplaces />
     case 'purchases': return <Purchases />; case 'trades': return <History key="t" only="trade" />; case 'history': return <History key="h" />; case 'expense-new': return <NewExpense />; case 'calculator': return <Calculator />
     case 'add-card': return <AddCard />; case 'purchase-new': return <NewPurchase own={false} />; case 'purchase-own': return <NewPurchase own />; case 'trade-new': return <NewTrade />; case 'open-new': return <NewOpening />
     case 'settings': return PREVIEW ? <PhoneSettings /> : <Settings email={email} signedOut={signedOut} />; case 'sync': return PREVIEW ? <NoSync /> : <SyncCentre />; case 'backups': return PREVIEW ? <Backups /> : <Backup />; case 'design': return <Design />; case 'more': return <More />
@@ -98,7 +100,7 @@ function Phone() {
   useEffect(() => { void openLast().then(x => { set(x ? 'open' : 'welcome'); void startCopy().catch(() => {}); preloadCards(); preloadGames(); if (x === 'real') void navigator.storage?.persist?.().catch(() => {}) }).catch(() => set('broken')) }, [])
   if (state === 'loading') return <main className="entry"><div><img className="logo" src={LOGO} alt="DEFSUNETCG" /></div></main>
   if (state === 'broken') return <main className="entry"><div><img className="logo" src={LOGO} alt="DEFSUNETCG" /><div className="empty"><h1 style={{ fontSize: 26 }}>Your records could not be opened</h1><p>They are still stored on this phone and nothing was deleted. Don’t clear Chrome’s data. Tell Claude about this message.</p></div></div></main>
-  return state === 'welcome' ? <Welcome open={() => set('open')} /> : <><Pictures /><Shell email="" signedOut={() => {}} /></>
+  return state === 'welcome' ? <Welcome open={() => set('open')} /> : <><Pictures /><PriceWatcher /><Shell email="" signedOut={() => {}} /></>
 }
 createRoot(document.getElementById('root')!).render(<Guard>{PREVIEW ? <Phone /> : <App />}</Guard>)
 startSite()

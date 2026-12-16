@@ -56,7 +56,7 @@ export function RunPage({ id }: { id: string }) {
     <ApplyMany steps={all} /></>
 }
 /** Puts the price trend of many ungraded cards into their Market Price, after you have seen every change. Nothing is chosen beforehand. */
-function ApplyMany({ steps: l }: { steps: Step[] }) {
+export function ApplyMany({ steps: l }: { steps: { version: string; track: string }[] }) {
   const { book, map, version } = useItems(), [open, setOpen] = useState(false), [ids, setIds] = useState<string[]>([]), [msg, setMsg] = useState('')
   const rows = useMemo(() => l.filter(s => s.track === 'raw').flatMap(s => { const p = pricesOf(book, s.version)[0]; return p?.trend ? (subjectOf(book, s.version)?.items ?? []).map(id => map.get(id)).filter(i => i && i.held && !i.graded && i.value !== p.trend).map(i => ({ i: i!, p })) : [] }), [version, l]); if (!rows.length) return msg ? <Note tone="gain" title="Market Price.">{msg}</Note> : null
   const save = async () => { const pick = rows.filter(r => ids.includes(r.i.id)), e = await actAll(pick.flatMap(r => applyOps([r.i.id], r.p.trend, 'cardmarket', `Cardmarket price trend of ${r.p.updated_at.slice(0, 10)}`)), `Market Price from research: ${many(pick.length, 'card')}`); setMsg(e ? why(e) : `${many(pick.length, 'card')} updated. Costs and sales did not change, and earlier prices stay in the history.`); if (!e) setIds([]) }
@@ -97,7 +97,7 @@ function Company({ s, company, own, tracks, first }: { s: Subject; company: stri
 const LABELS: [string, string][] = [['Pristine', 'Pristine'], ['Black Label', 'Black Label']]
 function TrackPanel({ s, track, own }: { s: Subject; track: string; own: Item[] }) {
   const { book } = useItems(), [add, setAdd] = useState<Source | ''>(''), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), raw = track === 'raw', labelled = track === 'BGS 10', [label, setLabel] = useState('Pristine'), all = evidence(book, s.id, track), e = estimate(all, track, labelled ? label : null), copies = own.filter(i => i.held && trackOf(book, i.id) === track), sources: Source[] = raw ? ['cardmarket', 'ebay'] : GRADED
-  const sales = all.filter(x => x.kind === 'sale'), now = sales.filter(recent), old = sales.filter(x => !recent(x)), rest = all.filter(x => x.kind !== 'sale')
+  const sales = all.filter(x => x.kind === 'sale'), now = sales.filter(x => recent(x)), old = sales.filter(x => !recent(x)), rest = all.filter(x => x.kind !== 'sale')
   const check = async (source: Source, result: 'nothing' | 'skipped') => { const r = await actAll([checkOp(s.id, track, source, result)], `${SOURCES[source].name}: ${result === 'nothing' ? 'nothing found' : 'left out'}`); if (r) setMsg(why(r)) }, get = async () => { setBusy(true); setMsg(''); const r = await fetchOne(book, s, ''), x = await actAll(r.ops, `Cardmarket prices: ${s.name}`); setMsg(x ? why(x) : r.g.ok ? '' : r.g.why); setBusy(false) }
   const days = daysFor(track) === 30 ? 'last 30 days' : 'last two months'
   return <section className="panel stack" aria-label={trackName(track)}><h2>{raw ? 'RAW, ungraded' : track}</h2>{msg && <Note tone="warning" title="Cardmarket.">{msg}</Note>}
@@ -109,7 +109,7 @@ function TrackPanel({ s, track, own }: { s: Subject; track: string; own: Item[] 
 }
 /** What Cardmarket publishes, each figure with its own name, so an asking price is never taken for a sale. */
 function Guide({ s, copies, busy, get }: { s: Subject; copies: Item[]; busy: boolean; get: () => Promise<void> }) {
-  const { book } = useItems(), all = pricesOf(book, s.id), p = all[0], c = lastCheck(book, s.id, 'raw', 'cardmarket')
+  const { book } = useItems(), all = pricesOf(book, s.id).map(x => x.url || !x.product_id ? x : { ...x, url: productUrl(s.game, x.product_id) }), p = all[0], c = lastCheck(book, s.id, 'raw', 'cardmarket')
   return <div className="stack" style={{ gap: 12 }}>{p ? <><div className="list2 guide">{FIGURES.map(([k, n, about]) => <div key={k} className="item start"><span className="grow"><strong>{n}</strong><span className="small slate block">{about}</span></span><strong className="num">{p[k] == null ? 'Not available' : eur(p[k])}</strong></div>)}</div><p className="small muted">{p.via}, prices of {on(p.updated_at)}, researched {on(p.created_at)}.{p.foil ? ' These are the figures for the reverse or foil version.' : ''} {p.note} They cover all languages and conditions together, so they are a reference, not the price of your copy.{p.url && <> <a href={p.url} target="_blank" rel="noreferrer">Open the product</a></>}</p><p className="small slate">Average asking price: Cardmarket does not publish it. Add asking prices yourself to see it.</p>{p.trend != null && <Apply copies={copies} cents={p.trend} source="cardmarket" what={`Cardmarket price trend of ${p.updated_at.slice(0, 10)}`} />}{all.length > 1 && <details className="more"><summary>Earlier research ({all.length - 1})</summary><Sum rows={all.slice(1, 13).map(x => [on(x.created_at), `Trend ${eur(x.trend)}, lowest ${eur(x.low)}`])} /></details>}</> : c && !settled(c) && <p className="small muted">{c.note}</p>}
     <button type="button" className={'btn wide' + (p ? '' : ' primary')} disabled={busy} onClick={() => void get()}>{busy ? 'Asking…' : p ? 'Get the prices again' : 'Get Cardmarket prices'}</button>{s.game !== 'pokemon' && <Product s={s} />}</div>
 }

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from '
 import { eur, short } from '../ui'
 export type Series = { name: string; color: string; values: number[] }
 function ticks(lo: number, hi: number) { const span = (hi - lo) || 1, raw = span / 3, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(x => x * mag).find(x => x >= raw)!, a = Math.floor(lo / step) * step, out: number[] = []; for (let v = a; v < hi + step * .999; v += step) out.push(Math.round(v)); return out }
-export function Chart({ title, labels, full = labels, series, kind, height = 200, children }: { title: string; labels: string[]; full?: string[]; series: Series[]; kind: 'line' | 'bar' | 'signed'; height?: number; children?: ReactNode }) {
+export function Chart({ title, labels, full = labels, series, kind, height = 200, head = 'Month', children }: { head?: string } & { title: string; labels: string[]; full?: string[]; series: Series[]; kind: 'line' | 'bar' | 'signed'; height?: number; children?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null), [w, setW] = useState(600), [at, setAt] = useState<number | null>(null)
   useEffect(() => { const o = new ResizeObserver(([e]) => setW(Math.max(220, e.contentRect.width))); o.observe(box.current!); return () => o.disconnect() }, [])
   const all = series.flatMap(s => s.values), n = labels.length, t = ticks(Math.min(0, ...all), Math.max(1, ...all)), lo = t[0], hi = t[t.length - 1], L = 46, R = 8, T = 8, B = 24, W = w - L - R, H = height - T - B, y = (v: number) => T + H * (1 - (v - lo) / (hi - lo)), slot = W / n, x = (i: number) => kind === 'line' ? L + (n > 1 ? i * W / (n - 1) : W / 2) : L + slot * (i + .5)
@@ -19,7 +19,7 @@ export function Chart({ title, labels, full = labels, series, kind, height = 200
       {at != null && (kind === 'line' ? <path d={`M${x(at)} ${T}V${T + H}`} stroke="var(--line-accent)" /> : <rect x={L + slot * at} y={T} width={slot} height={H} fill="var(--active)" />)}
       {kind === 'line' ? series.map((s, k) => { const d = s.values.map((v, i) => `${i ? 'L' : 'M'}${x(i)} ${y(v)}`).join(''); return <g key={s.name}>{k === 0 && <path d={`${d}V${y(0)}H${x(0)}Z`} fill={s.color} fillOpacity=".09" />}<path d={d} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeDasharray={k ? '5 5' : undefined} /><circle cx={x(last)} cy={y(s.values[last])} r="4.5" fill={s.color} stroke="var(--panel)" strokeWidth="2" /></g> })
         : series.map((s, k) => s.values.map((v, i) => <path key={k + '-' + i} d={bar(x(i) + (k - (series.length - 1) / 2) * (bw + 2), v)} fill={kind === 'signed' && v < 0 ? 'var(--loss)' : s.color} />))}</svg></div>
-    <details className="small"><summary>Show as a table</summary><div className="scroll"><table><thead><tr><th>Month</th>{series.map(s => <th key={s.name}>{s.name}</th>)}</tr></thead><tbody>{full.map((l, i) => <tr key={l}><td>{l}</td>{series.map(s => <td key={s.name}>{eur(s.values[i])}</td>)}</tr>)}</tbody></table></div></details></figure>
+    <details className="small"><summary>Show as a table</summary><div className="scroll"><table><thead><tr><th>{head}</th>{series.map(s => <th key={s.name}>{s.name}</th>)}</tr></thead><tbody>{full.map((l, i) => <tr key={l}><td>{l}</td>{series.map(s => <td key={s.name}>{eur(s.values[i])}</td>)}</tr>)}</tbody></table></div></details></figure>
 }
 /** Ranked amounts. One colour, because length already carries the value. */
 export function Bars({ rows, empty }: { rows: [name: string, cents: number, detail?: string][]; empty: string }) {

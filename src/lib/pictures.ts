@@ -104,4 +104,4 @@ export function usePicture(i: Card, fetchNow = false): Seen {
 /** For search results: the saved picture, or a small preview from TCGdex that is not stored until you choose the card. */
 export function preview(f: Found) { if (f.game) { const k = fileOf(f), l = have.get(k); return l ? l.small : CAN_DOWNLOAD && k && !none.has(k) ? urlOf(k) : '' } const k = pathOf(f, f.language), l = have.get(k); return l ? l.small : CAN_DOWNLOAD && k && !none.has(k) ? `${HOST}${encodeURI(k)}/low.webp` : '' }
 /** Starts the offline copy of the app. A new version is taken the next time it opens. */
-export function startSite() { if (CAN_DOWNLOAD && 'serviceWorker' in navigator) void navigator.serviceWorker.register('sw.js').catch(() => {}) }
+export function startSite() { if (CAN_DOWNLOAD && 'serviceWorker' in navigator) { void navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('message', e => { const v = e.data?.view; if (typeof v === 'string' && v.startsWith('#view-')) location.hash = v }) } }

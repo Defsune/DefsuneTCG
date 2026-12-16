@@ -8,3 +8,5 @@ self.addEventListener('fetch', e => {
   if (u.hostname === 'fonts.googleapis.com' || u.hostname === 'fonts.gstatic.com') return e.respondWith(caches.open(FONTS).then(async c => (await c.match(q.url)) ?? fetch(q).then(r => { if (r.ok) c.put(q.url, r.clone()); return r })))
   if (u.origin === location.origin && !/(cards|games|market)\.json$/.test(u.pathname)) e.respondWith(caches.open(APP).then(c => c.match(q, { ignoreSearch: true })).then(r => r ?? fetch(q)))
 })
+// A tap on a price alert opens its card. The app itself decides when to show one; nothing is received from outside.
+self.addEventListener('notificationclick', e => { e.notification.close(); const view = '#view-' + (e.notification.data?.view || 'alerts'); e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async l => { const w = l.find(x => x.url.startsWith(self.registration.scope)); if (w) { await w.focus().catch(() => {}); w.postMessage({ view }) } else await self.clients.openWindow(self.registration.scope + view) })) })

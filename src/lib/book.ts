@@ -67,6 +67,7 @@ export class Book {
         case 'transaction.correct': this.correct(p); break
         case 'expense.record': this.expense(p); break
         case 'lot.save': this.lot(p); break
+        case 'prices.record': this.prices(p); break
         case 'cost.record': this.costRecord(p); break
         case 'cost.undo': this.costUndo(p); break
         case 'record.create': this.create(p); break
@@ -199,6 +200,12 @@ export class Book {
     if (tr === 'item_cost') { const it = this.get('inventory_items', item)!; this.change('inventory_items', item, { later_cost_cents: it.later_cost_cents + c, total_cost_cents: it.total_cost_cents + c }); this.post(null, p.id, item, 'expense', 'inventory', c, d) }
     else this.post(null, p.id, null, 'expense', 'general_expense', c, d)
     this.post(null, p.id, null, 'expense', 'cash', -c, d)
+  }
+  // ------------------------------------------------------------ market prices
+  /** Many Cardmarket figures at once, one row for each card. They are only added: an earlier price, a cost or a sale never changes. */
+  private prices(p: any) {
+    if (!Array.isArray(p.rows) || !p.at) stop('AMOUNT_NEEDED')
+    p.rows.forEach((r: any[], n: number) => { const [card_version_id, product_id, low, trend, avg, avg1, avg7, avg30, foil, updated_at, via, note] = r; if (!this.get('card_versions', card_version_id) || !updated_at) stop('RECORD_NOT_FOUND'); this.add('research_prices', { id: `${p.id}-${n}`, card_version_id, source: 'cardmarket', product_id, currency_code: 'EUR', low, trend, avg, avg1, avg7, avg30, foil: !!foil, updated_at, via, note, url: null, run_id: null, created_at: p.at }) })
   }
   // ------------------------------------------------------------ cost of historical inventory
   /** A card from before the books gets its cost only from a document, reviewed by the accountant. Only while it is still yours, so no finished sale ever changes. */
@@ -339,6 +346,7 @@ export class Book {
     const r = this.get(p.table, p.key) ?? stop('RECORD_NOT_FOUND'), ok: Row = {}
     for (const [k, v] of Object.entries(p.changes)) if (r[k] !== v && (r[k] ?? null) === (p.base?.[k] ?? null)) ok[k] = v
     if (p.table === 'cost_records' && Object.keys(ok).length) stop('INVOICE_IS_FINAL')
+    if (p.table === 'alert_events' && Object.keys(ok).some(k => k !== 'seen_at')) stop('PRICE_IS_HISTORY')
     if (['invoices', 'accounting_exports'].includes(p.table) && Object.keys(ok).length) stop('INVOICE_IS_FINAL')
     if (p.table === 'acquisition_docs' && Object.keys(ok).some(k => !['voided_at', 'void_reason'].includes(k))) stop('INVOICE_IS_FINAL')
     if (p.table === 'payments' && Object.keys(ok).some(k => !['voided_at', 'void_reason', 'note'].includes(k) && !(['status', 'paid_on'].includes(k) && r.status === 'pending'))) stop('PAYMENT_IS_FINAL')

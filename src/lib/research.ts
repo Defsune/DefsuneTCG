@@ -20,7 +20,7 @@ export const SOURCES: Record<Source, { name: string; hosts: RegExp; note: string
   komp: { name: 'Komp', hosts: /(^|\.)komptcg\.com$/, note: 'Collects sales of graded cards from eBay, ALT and auction houses, and shows its own estimate, Komp Value.' },
   card_ladder: { name: 'Card Ladder', hosts: /(^|\.)cardladder\.com$/, note: 'Collects sales from eBay and auction houses.' }
 }
-export const GRADED: Source[] = ['ebay', 'alt', 'komp', 'card_ladder']
+export const GRADED: Source[] = ['alt', 'komp', 'card_ladder', 'ebay']
 export const needed = (track: string): Source[] => track === 'raw' ? ['cardmarket'] : GRADED
 export type Kind = 'sale' | 'estimate' | 'guide' | 'asking'
 export const KINDS: Record<Kind, [string, string]> = { sale: ['Completed sale', 'A card that was really sold'], asking: ['Asking price', 'What a seller wants, not a sale'], estimate: ['Market estimate', 'A value calculated by the site'], guide: ['Price guide reference', 'A published list price or average'] }
@@ -145,14 +145,14 @@ export const euros = (e: Evidence) => eurOf(e.amount_minor, e.currency_code, e.e
 export const verified = (e: Evidence) => e.kind === 'sale' && !!e.url && e.on <= today()
 export const daysFor = (track: string) => track.startsWith('BGS ') ? 30 : 60
 export const ago = (days: number, from = today()) => new Date(Date.parse(from + 'T12:00:00Z') - days * 864e5).toISOString().slice(0, 10)
-export const recent = (e: Evidence) => e.on >= ago(daysFor(e.track))
+export const recent = (e: Evidence, day = today()) => e.on >= ago(daysFor(e.track), day) && e.on <= day
 /** ALT, Komp and Card Ladder also list eBay sales. The same amount on the same day, or the same link, is one sale and counts once. */
 export function distinct(l: Evidence[]): { sale: Evidence; also: Evidence[] }[] { const out: { sale: Evidence; also: Evidence[] }[] = []; for (const e of l) { const same = out.find(o => (e.url && o.sale.url === e.url) || (o.sale.source !== e.source && !o.also.some(a => a.source === e.source) && o.sale.currency_code === e.currency_code && o.sale.amount_minor === e.amount_minor && Math.abs(Date.parse(o.sale.on) - Date.parse(e.on)) <= 864e5)); same ? same.also.push(e) : out.push({ sale: e, also: [] }) } return out }
 export const ENOUGH = 3
 export type Estimate = { cents: number; low: number; high: number; sales: Evidence[]; text: string } | { cents: null; text: string }
 /** The middle one of the recent verified sales of exactly this card and grade. With fewer than three there is no estimate. */
-export function estimate(l: Evidence[], track: string, label: string | null = null): Estimate {
-  const days = daysFor(track), sales = l.filter(e => e.track === track && e.kind === 'sale'), fit = sales.filter(e => verified(e) && recent(e) && euros(e) != null && (e.label ?? null) === label), one = distinct(fit), n = one.length, period = days === 30 ? 'the last 30 days' : 'the last two months'
+export function estimate(l: Evidence[], track: string, label: string | null = null, day = today()): Estimate {
+  const days = daysFor(track), sales = l.filter(e => e.track === track && e.kind === 'sale'), fit = sales.filter(e => verified(e) && recent(e, day) && euros(e) != null && (e.label ?? null) === label), one = distinct(fit), n = one.length, period = days === 30 ? 'the last 30 days' : 'the last two months'
   if (n < ENOUGH) return { cents: null, text: `No estimate: it needs at least ${ENOUGH} verified sales of this exact card${track === 'raw' ? ', ungraded,' : ` in ${track}`} from ${period}, and there ${n === 1 ? 'is 1' : `are ${n || 'none'}`}.` }
   const v = one.map(o => euros(o.sale)!).sort((a, b) => a - b), mid = n % 2 ? v[(n - 1) / 2] : Math.round((v[n / 2 - 1] + v[n / 2]) / 2), twice = fit.length - n, left = sales.length - fit.length
   return { cents: mid, low: v[0], high: v[n - 1], sales: one.map(o => o.sale), text: `The median, or middle price, of ${n} verified sales from ${period}${track === 'raw' ? '' : `, all ${track}${label ? ` ${label}` : ''}`}. Prices in other currencies were converted with the rate of the day of each sale.${twice ? ` ${twice} ${twice === 1 ? 'entry was' : 'entries were'} the same sale shown by another site, so ${twice === 1 ? 'it is' : 'they are'} not counted twice.` : ''}${left ? ` ${left} other ${left === 1 ? 'sale was' : 'sales were'} left out, for being older, without a link or a euro amount, or of another label.` : ''}` }

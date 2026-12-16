@@ -117,3 +117,4 @@ input[type=range] { appearance: none; width: 100%; height: 44px; margin: 0; back
 .tiles2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px } .tile2 { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; text-align: left; padding: 12px 14px; min-height: 76px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--raised); color: inherit; font: inherit } .tile2[aria-pressed=true] { border-color: var(--cyan) }
 @media (min-width: 900px) { .tiles2 { grid-template-columns: repeat(4, minmax(0, 1fr)) } }
 #records .review .item { padding: 12px 0 }
+a.chip { display: inline-flex; align-items: center; text-decoration: none }
