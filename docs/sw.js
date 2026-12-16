@@ -1,5 +1,5 @@
 // Lets the app open without internet, Your records and images are in the app's own database and are never handled here.
-const APP = 'app-7ebe9bcb1c4a', FONTS = 'fonts-1', FILES = ['./', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/favicon.png']
+const APP = 'app-b66e3cfee2f1', FONTS = 'fonts-1', FILES = ['./', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/favicon.png']
 self.addEventListener('install', e => e.waitUntil(caches.open(APP).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())))
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => (x.startsWith('app-') && x !== APP) || x === 'pictures-1').map(x => caches.delete(x)))).then(() => self.clients.claim())))
 self.addEventListener('fetch', e => {
