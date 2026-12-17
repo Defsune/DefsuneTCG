@@ -13,7 +13,8 @@ import { ICON } from '../nav'
 import { Figure, Head, Icon, Note, Seg, day, eur, go, to } from '../ui'
 import { Pick, Sum, Text } from './fields'
 import { Documents } from './receipts'
-import { PartyPick, PeriodPick, Trail, usePeriod } from './finance'
+import { PeriodPick, Trail, usePeriod } from './finance'
+import { PartyPick } from './people'
 
 const TYPES = { ordinary: 'Invoice', simplified: 'Simplified invoice', rectifying: 'Rectifying invoice' }
 /** Share sheet first, so it can go straight to an email. Otherwise it is saved. */

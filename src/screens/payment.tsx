@@ -10,7 +10,7 @@ import type { Draft, Pay } from '../lib/draft'
 import { actAll, newId, today, useBook } from '../lib/store'
 import { Form, Icon, Note, Seg, day, eur, to } from '../ui'
 import { Entries, each, tradeIn } from './acquire'
-import { PartyPick } from './finance'
+import { PartyPick } from './people'
 import { Money, Pick, Sum, Text } from './fields'
 const OPTIONS = SALE_METHODS.map(k => [k, METHODS[k][0]] as const), money = (c: number) => (c / 100).toFixed(2)
 const LIMIT = <Note tone="warning" title="Check the cash limit.">In Spain a business cannot take cash in a sale of €1,000 or more, also when it is paid in parts. Use another method, or ask your accountant.</Note>
@@ -41,7 +41,7 @@ export function payOps(d: Draft, due: number, book: Book, channel: string | null
 export function paySummary(d: Draft, due: number): [string, string, string?][] { const s = splitPays(d, due); return [...d.pays.map(p => [METHODS[p.method][0] + (p.pending && p.method !== 'trade' ? ', still to come' : ''), eur(s.amount(p))] as [string, string]), ...(s.over ? [[`You paid the difference, ${METHODS[d.over]?.[0] ?? ''}`, eur(-s.over)] as [string, string]] : []), ...(d.pays.length && s.left > 0 ? [['Still to receive', eur(s.left)] as [string, string]] : [])] }
 
 export function PayPart({ d, set, due }: { d: Draft; set: (c: Partial<Draft>) => void; due: number }) {
-  const s = splitPays(d, due), one = d.pays.length <= 1, add = (method = ''): Pay => ({ id: newId(), method, text: '', on: '', pending: false, note: '' }), ch = (id: string, c: Partial<Pay>) => set({ pays: d.pays.map(p => p.id === id ? { ...p, ...c } : p) }), [whole, setWhole] = useState(''), list = each(d), market = list.reduce((a, e) => a + (cents(e.market) ?? 0), 0), free = OPTIONS.filter(([k]) => k !== 'trade' || !s.swap)
+  const { book } = useBook(), s = splitPays(d, due), one = d.pays.length <= 1, add = (method = ''): Pay => ({ id: newId(), method, text: '', on: '', pending: false, note: '' }), ch = (id: string, c: Partial<Pay>) => set({ pays: d.pays.map(p => p.id === id ? { ...p, ...c } : p) }), [whole, setWhole] = useState(''), list = each(d), market = list.reduce((a, e) => a + (cents(e.market) ?? 0), 0), free = OPTIONS.filter(([k]) => k !== 'trade' || !s.swap)
   const spread = () => { const t = cents(whole); if (!t) return; const parts = share(t, list.map(e => cents(e.market) ?? 0)); let at = 0; set({ entries: d.entries.flatMap(e => { const n = Math.max(1, +e.qty || 1), mine = parts.slice(at, at + n); at += n; return new Set(mine).size === 1 ? [{ ...e, price: money(mine[0]) }] : mine.map((c, i) => ({ ...e, key: i ? newId() : e.key, qty: '1', price: money(c) })) }) }); setWhole('') }
   return <section className="panel stack" id="payment"><div className="row between"><h2>Payment</h2><span className="num muted">{eur(due)}</span></div>
     {one ? <div className="row chips" role="group" aria-label="How you were paid">{OPTIONS.map(([k, n]) => <button key={k} type="button" className="chip" aria-pressed={d.pays[0]?.method === k} onClick={() => set({ pays: d.pays[0]?.method === k ? [] : [{ ...(d.pays[0] ?? add()), method: k }] })}>{n}</button>)}</div>
@@ -55,7 +55,7 @@ export function PayPart({ d, set, due }: { d: Draft; set: (c: Partial<Draft>) =>
       {list.length > 1 && market > 0 && <div className="spread"><Money label="Or one value for all of them" value={whole} set={setWhole} hint="Shared by market value. You can change each one afterwards." /><button type="button" className="btn" disabled={!cents(whole)} onClick={spread}>Share out</button></div>}
       {list.length > 0 && <Sum rows={[['Value of the cards', eur(s.value), 'strong'], s.over > 0 && ['More than the sale', eur(s.over)], s.over === 0 && due > s.cards && one && ['Still to receive', eur(due - s.cards)]]} />}
       {s.over > 0 && <Pick label={`How you paid the ${eur(s.over)} difference`} value={d.over} set={over => set({ over })} any="Choose" options={OPTIONS.filter(([k]) => k !== 'trade' && k !== 'marketplace')} />}
-      <Pick label="Who gave you the cards" value={d.gotTax} set={gotTax => set({ gotTax })} options={Object.entries(BUY_TAX).map(([k, [n]]) => [k, n] as const)} /><PartyPick label="Their details" value={d.party} set={party => set({ party })} />
+      <Pick label="Who gave you the cards" value={d.gotTax} set={gotTax => set({ gotTax })} options={Object.entries(BUY_TAX).map(([k, [n]]) => [k, n] as const)} /><PartyPick label="Their details" value={d.party} set={party => set({ party, buyer: d.buyer || (book.get('parties', party)?.name ?? '') })} />
       <p className="small slate">The sale counts for its full price. The cards enter your inventory as a purchase at the agreed value, linked to this sale. Your accountant decides the tax treatment.</p></div>}</section>
 }
 
