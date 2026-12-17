@@ -38,6 +38,7 @@ import { preloadGames, useGames } from './lib/games'
 import { CardReport, Research, RunPage, Sources } from './screens/research'
 import { keepPictures, startSite } from './lib/pictures'
 import { useItems } from './screens/parts'
+import { rescue } from './lib/vault'
 import { startCopy } from './lib/copy'
 import { startTouch } from './lib/touch'
 import { Device } from './screens/device'
@@ -76,7 +77,7 @@ function Shell({ email, signedOut }: { email: string; signedOut: () => void }) {
   const tab = (id: string, n: string, d: string, c = '') => <a key={id} className={c} href={to(id)} aria-current={cur(tabNow === id)}><Icon d={d} size={id === 'scan' ? 24 : 21} />{n}</a>
   return <div className="shell"><a className="skip btn" href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')!.focus() }}>Skip to content</a>
     <nav className="rail" aria-label="Main"><Brand />{GROUPS.map(g => <div className="group" key={g.name}><span>{g.name}</span>{g.pages.map(p => <a key={p.id} className="link" href={to(p.id)} aria-current={cur(here === p.id)}><Icon d={p.icon} size={18} />{p.name}</a>)}</div>)}</nav>
-    <main className="main" id="main" tabIndex={-1} style={{ outline: 'none' }}>{PREVIEW && <Banner />}<div className="topbar"><Brand />{PREVIEW && <Bell />}{PREVIEW ? <Pill /> : <SyncPill />}<a className="btn desk" href={to('scan')}>Scan card</a><a className="btn primary desk" href={to('sell-new')}>New sale</a></div><Screen route={route} email={email} signedOut={signedOut} /></main>
+    <main className="main" id="main" tabIndex={-1} style={{ outline: 'none' }}>{PREVIEW && <Banner />}<div className="topbar"><Brand />{PREVIEW && <Bell />}{PREVIEW ? <Pill /> : <SyncPill />}<a className="btn desk" href={to('scan')}>Scan card</a><a className="btn primary desk" href={to('sell-new')}>New sale</a></div><Guard inside={route}><Screen route={route} email={email} signedOut={signedOut} /></Guard></main>
     <nav className="tabs-bottom" aria-label="Main, compact">{tab('home', 'Home', ICON.home)}{tab('inventory', 'Inventory', ICON.inventory)}{tab('scan', 'Scan', ICON.scan, 'scan')}{tab('sell', 'Sell', ICON.sell)}{tab('more', 'More', 'M4 7h16M4 12h16M4 17h16')}</nav>
     {inst.updateReady && <div className="toast" role="status"><span>An update is ready.</span><button className="btn primary" onClick={applyUpdate}>Update now</button></div>}</div>
 }
@@ -99,14 +100,25 @@ function App() {
   if (stage === 'second') return <SecondStep done={() => void decide()} cancel={() => void setMeta('session', undefined).then(() => setStage('login'))} />
   return <><Shell email={email} signedOut={() => location.replace('/')} />{again && <div className="toast" role="status"><span>Log in to continue syncing.</span><button className="btn primary" onClick={() => setRelog(true)}>Log in</button></div>}</>
 }
-class Guard extends Component<{ children: ReactNode }, { broken: boolean }> { state = { broken: false }; static getDerivedStateFromError() { return { broken: true } } render() { return this.state.broken ? <main className="entry"><div><img className="logo" src={LOGO} alt="DEFSUNETCG" /><div className="empty"><h1 style={{ fontSize: 26 }}>This screen stopped working</h1><p>Your saved records are safe on this device.</p><button className="btn primary" onClick={() => location.reload()}>Reload</button></div></div></main> : this.props.children } }
+/** A way out when something breaks: your records as a file, read straight from the phone's storage. */
+function Rescue() { const [m, set] = useState(''), [busy, setBusy] = useState(false); return <div className="stack" style={{ marginTop: 12 }}><button className="btn" disabled={busy} onClick={() => { setBusy(true); void rescue().then(r => set(!r ? 'There are no records of your own on this phone yet.' : r.records ? `${r.records.toLocaleString('en-IE')} changes were handed to your phone as a file, without photos.${r.lost ? ` ${r.lost} could not be read.` : ''} Look for it in Downloads.` : 'The records could not be read. They are still on the phone.')).catch(() => set('The file could not be saved. Your records are still on the phone.')).finally(() => setBusy(false)) }}>{busy ? 'Reading…' : 'Save a copy of my records'}</button>{m && <p className="small" role="status">{m}</p>}</div> }
+/** Catches a page that fails. Inside the app only that page is replaced, so the menu still works. */
+class Guard extends Component<{ children: ReactNode; inside?: string }, { broken: string }> {
+  componentDidUpdate(was: { inside?: string }) { if (was.inside !== this.props.inside && this.state.broken) this.setState({ broken: '' }) }
+  state = { broken: '' }; static getDerivedStateFromError(e: unknown) { return { broken: String((e as Error)?.message ?? e).slice(0, 160) || 'Unknown' } }
+  render() {
+    if (!this.state.broken) return this.props.children
+    const box = <div className="empty"><h1 style={{ fontSize: 26 }}>This page stopped working</h1><p>Your saved records are safe on this device.</p><div className="row" style={{ justifyContent: 'center' }}><button className="btn primary" onClick={() => { location.hash = '#view-home'; if (!this.props.inside) location.reload() }}>Open Home</button><button className="btn" onClick={() => location.reload()}>Reload</button></div>{PREVIEW && <Rescue />}<p className="small slate">Version {__VERSION__}. {this.state.broken}</p></div>
+    return this.props.inside ? box : <main className="entry"><div><img className="logo" src={LOGO} alt="DEFSUNETCG" />{box}</div></main>
+  }
+}
 /** Keeps the pictures of your cards on the phone while the app is open. */
 function Pictures() { const { list } = useItems(), cards = useCards(), games = useGames(); useEffect(() => { if (cards.state !== 'ready' || games.state === 'loading') return; const run = () => void keepPictures(list.filter(i => i.kind === 'card')), t = setTimeout(run, 600); addEventListener('online', run); addEventListener('pictures-missing', run); return () => { clearTimeout(t); removeEventListener('online', run); removeEventListener('pictures-missing', run) } }, [list, cards.state, games.state]); return null }
 function Phone() {
   const [state, set] = useState<'loading' | 'welcome' | 'open' | 'broken'>('loading')
   useEffect(() => { void openLast().then(x => { set(x ? 'open' : 'welcome'); void startCopy().catch(() => {}); preloadCards(); preloadGames(); if (x === 'real') void navigator.storage?.persist?.().catch(() => {}) }).catch(() => set('broken')) }, [])
   if (state === 'loading') return <main className="entry"><div><img className="logo" src={LOGO} alt="DEFSUNETCG" /></div></main>
-  if (state === 'broken') return <main className="entry"><div><img className="logo" src={LOGO} alt="DEFSUNETCG" /><div className="empty"><h1 style={{ fontSize: 26 }}>Your records could not be opened</h1><p>They are still stored on this phone and nothing was deleted. Don’t clear Chrome’s data. Close the app and open it again first. If this message stays, tell Claude.</p><button className="btn primary" onClick={() => location.reload()}>Try again</button></div></div></main>
+  if (state === 'broken') return <main className="entry"><div><img className="logo" src={LOGO} alt="DEFSUNETCG" /><div className="empty"><h1 style={{ fontSize: 26 }}>Your records could not be opened</h1><p>They are still stored on this phone and nothing was deleted. Don’t clear Chrome’s data. Close the app and open it again first. If this message stays, tell Claude.</p><button className="btn primary" onClick={() => location.reload()}>Try again</button><Rescue /></div></div></main>
   return state === 'welcome' ? <Welcome open={() => set('open')} /> : <><Pictures /><PriceWatcher /><NoticeWatcher /><Saving /><Shell email="" signedOut={() => {}} /></>
 }
 startTouch()

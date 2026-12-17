@@ -59,6 +59,12 @@ export async function makeBackup(kind: 'zip' | 'json', step: Step = () => {}): P
   for (const [n, p] of d.pictures.entries()) if (!parts.has(p.file)) parts.set(p.file, art[n].blob)
   return { name: `defsunetcg-backup-${stamp()}.zip`, data: await zip([...parts].map(([name, data]) => ({ name, data })), n => step(n, parts.size)), items, photos: d.photos.length, pictures: d.pictures.length }
 }
+/** When the app itself cannot open: hands over the records exactly as they are stored. A normal backup when that still works. */
+export async function rescue(): Promise<{ records: number; lost: number; whole: boolean } | null> {
+  const { list, lost } = await device.salvage('real'); if (!list.length) return lost ? { records: 0, lost, whole: false } : null
+  let body: object, whole = !lost; try { if (lost) throw 0; body = { ...await describe(list, []), photos: [] } } catch { whole = false; body = { app: 'DEFSUNETCG', rescue: 1, created_at: new Date().toISOString(), change_count: list.length, lost, changes_sha256: await device.sha256(JSON.stringify(list)), changes: list } }
+  const r = await saveFile(`defsunetcg-${whole ? 'backup' : 'rescue'}-${stamp()}.json`, new Blob([JSON.stringify(body)], { type: 'application/json' })); if (r !== 'saved') throw new Error('NOT_SAVED'); return { records: list.length, lost, whole }
+}
 /** Reads a finished backup again and compares everything in it: the records, their figures and every photo and document. */
 export async function verifyBackup(file: Blob, step: Step = () => {}): Promise<{ ok: boolean; files: number }> {
   try {

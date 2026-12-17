@@ -33,6 +33,13 @@ const range = (a: Area) => IDBKeyRange.bound([a], [a, []])
 export const getMeta = <T>(k: string) => tx('readonly', s => req(s('meta').get(k)) as Promise<T | undefined>)
 export const setMeta = (k: string, v: unknown) => tx('readwrite', async s => { v === undefined ? s('meta').delete(k) : s('meta').put(v, k) })
 export const changes = async (a: Area): Promise<Change[]> => (await tx('readonly', s => req(s('changes').getAll(range(a))))).map((r: any) => r.op)
+/** For an emergency: reads record by record and leaves out only what cannot be read. Changes nothing. */
+export const salvage = async (a: Area): Promise<{ list: Change[]; lost: number }> => {
+  try { return { list: await changes(a), lost: 0 } } catch { /* one at a time */ }
+  const keys = await tx('readonly', s => req(s('changes').getAllKeys(range(a)))), list: Change[] = []; let lost = 0
+  for (const k of keys) try { list.push((await tx('readonly', s => req(s('changes').get(k))) as any).op) } catch { lost++ }
+  return { list, lost }
+}
 export const photos = async (a: Area): Promise<Photo[]> => { const l = await tx('readonly', s => req(s('photos').getAll(range(a)))) as Stored[], by = new Map(l.map(p => [p.id, p])); return l.map(({ area, same, ...p }) => ({ ...p, blob: p.blob ?? by.get(same!)?.blob })).filter((p): p is Photo => !!p.blob) }
 /** Only these photos, so one card never reads them all. */
 export const photosOf = (a: Area, ids: string[]): Promise<Photo[]> => tx('readonly', async s => { const out: Photo[] = []; for (const id of ids) { const r = await req(s('photos').get([a, id])) as Stored | undefined; if (!r) continue; const { area, same, ...p } = r, blob = p.blob ?? (same ? (await req(s('photos').get([a, same])) as Stored | undefined)?.blob : undefined); if (blob) out.push({ ...p, blob }) } return out })
