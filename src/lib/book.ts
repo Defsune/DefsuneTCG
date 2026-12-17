@@ -2,7 +2,7 @@
 // so a sale made offline shows the same figures the cloud will confirm later. Everything is whole cents.
 export type Row = Record<string, any>
 export type Op = { operation_type: string; payload: any; operation_id?: string; created_at?: string }
-const KEYS: Record<string, string> = { purchases: 'transaction_id', sales: 'transaction_id', trades: 'transaction_id', card_copies: 'item_id', sealed_units: 'item_id', item_exits: 'item_id', transaction_corrections: 'correction_transaction_id', settings: 'key', rarities: 'code' }
+const KEYS: Record<string, string> = { purchases: 'transaction_id', sales: 'transaction_id', trades: 'transaction_id', card_copies: 'item_id', sealed_units: 'item_id', item_exits: 'item_id', counted_units: 'item_id', transaction_corrections: 'correction_transaction_id', settings: 'key', rarities: 'code' }
 export const keyOf = (table: string) => KEYS[table] ?? 'id'
 export const HELD = ['in_stock', 'at_grading', 'reserved']
 /** The separate grading costs of a card. Each one is stored as its own expense record. */
@@ -65,6 +65,7 @@ export class Book {
       switch (op.operation_type) {
         case 'transaction.record': this.transaction(p); break
         case 'transaction.correct': this.correct(p); break
+        case 'counted.out': this.countedOut(p); break
         case 'expense.record': this.expense(p); break
         case 'lot.save': this.lot(p); break
         case 'prices.record': this.prices(p); break
@@ -131,6 +132,7 @@ export class Book {
         this.add('inventory_items', { id: x.item_id, item_kind: x.item_kind, status: 'in_stock', location_id: x.location_id ?? null, acquired_on: d, acquisition_transaction_id: t, acquisition_channel_id: p.channel_id ?? null, acquisition_price_cents: costs[i], acquisition_extra_cents: extras[i], later_cost_cents: 0, total_cost_cents: total, cost_is_known: x.cost_is_known ?? true, for_sale: false, asking_price_cents: null, notes: x.notes ?? null, version: 1 })
         if (x.item_kind === 'card') this.add('card_copies', { item_id: x.item_id, card_version_id: x.card_version_id, condition_code: x.condition_code ?? null, grading_company_code: x.grading_company_code ?? null, grade: x.grade ?? null, grade_label: x.grade_label ?? null, certificate_number: x.certificate_number ?? null, version: 1 })
         else this.add('sealed_units', { item_id: x.item_id, sealed_product_id: x.sealed_product_id, seal_condition: x.seal_condition ?? 'sealed', version: 1 })
+        if (x.item_kind === 'counted') { if (!this.get('sealed_products', x.sealed_product_id)?.counted) stop('RECORD_NOT_FOUND'); if (!Number.isInteger(x.units) || x.units < 1) stop('UNITS_NEEDED'); this.add('counted_units', { item_id: x.item_id, product_id: x.sealed_product_id, units: x.units, units_in: x.units, part_of: null, merged: false, origin_currency: x.origin_currency ?? null, origin_unit_minor: x.origin_unit_minor ?? null, origin_rate: x.origin_rate ?? null, rate_note: x.rate_note ?? null }) }
         this.add('transaction_lines', { id: x.line_id, transaction_id: t, line_number: n, direction: 'in', item_id: x.item_id, original_amount_minor: x.amount_minor ?? 0, amount_cents: amt[i], allocated_costs_cents: extras[i], item_cost_cents: total, list_price_cents: toCents(x.list_price_minor, cur, rate), discount_cents: c(x.discount_minor ?? 0), market_value_cents: x.market_value_cents ?? null })
         this.post(t, null, x.item_id, k, 'inventory', total, d)
       })
@@ -146,6 +148,30 @@ export class Book {
     }
   }
 
+  // ------------------------------------------------------------ stock kept by quantity
+  /** Units leave the oldest batch first, each with its exact share of what the batch cost. They leave as one ordinary sale or write-off. */
+  private countedOut(p: any) {
+    const { product_id, units, amount_minor, line_id, ...tx } = p; if (!Number.isInteger(units) || units < 1) stop('UNITS_NEEDED'); if (!['sale', 'write_off'].includes(tx.kind)) stop('WRONG_ITEMS_FOR_KIND'); if (!this.get('sealed_products', product_id)?.counted) stop('RECORD_NOT_FOUND')
+    const there = this.by('counted_units', 'product_id', product_id).filter(u => !u.part_of && u.units > 0).map(u => ({ u, i: this.get('inventory_items', u.item_id)! })).filter(x => x.i.status === 'in_stock' && x.i.acquired_on <= tx.occurred_on).sort((x, y) => x.i.acquired_on < y.i.acquired_on ? -1 : x.i.acquired_on > y.i.acquired_on ? 1 : 0)
+    if (sum(there.map(x => x.u.units)) < units) stop('NOT_ENOUGH_UNITS'); const take: { from: string; n: number }[] = []; let left = units; for (const x of there) { const n = Math.min(left, x.u.units); if (n) take.push({ from: x.u.item_id, n }); left -= n }
+    const price = share(amount_minor ?? 0, take.map(x => x.n)), parts = take.map((x, k) => this.split(x.from, x.n, `${line_id}-${k + 1}`, tx.occurred_on))
+    this.transaction({ ...tx, items_out: parts.map((item_id, k) => ({ item_id, line_id: k ? `${line_id}-l${k + 1}` : line_id, amount_minor: price[k] })) })
+  }
+  private split(from: string, n: number, id: string, d: string): string {
+    const it = this.get('inventory_items', from)!, u = this.get('counted_units', from)!, cut = (c: number) => n === u.units ? c : Number(divide(BigInt(c) * BigInt(n), BigInt(u.units))), price = cut(it.acquisition_price_cents), extra = cut(it.acquisition_extra_cents), later = cut(it.later_cost_cents), total = price + extra + later
+    this.change('inventory_items', from, { acquisition_price_cents: it.acquisition_price_cents - price, acquisition_extra_cents: it.acquisition_extra_cents - extra, later_cost_cents: it.later_cost_cents - later, total_cost_cents: it.total_cost_cents - total }); this.put('counted_units', { ...u, units: u.units - n })
+    this.add('inventory_items', { ...it, id, acquisition_price_cents: price, acquisition_extra_cents: extra, later_cost_cents: later, total_cost_cents: total, version: 1 }); this.add('sealed_units', { ...this.get('sealed_units', from)!, item_id: id, version: 1 }); this.add('counted_units', { ...u, item_id: id, units: n, units_in: n, part_of: from })
+    this.post(null, null, from, 'counted', 'inventory', -total, d); this.post(null, null, id, 'counted', 'inventory', total, d); return id
+  }
+  /** A sale that was undone: its units go back to their batch, with their cost. The old part stays only as history. */
+  private merge(id: string, d: string) {
+    const u = this.get('counted_units', id)!, it = this.get('inventory_items', id)!, to = this.get('inventory_items', u.part_of)!, b = this.get('counted_units', u.part_of)!, k = ['acquisition_price_cents', 'acquisition_extra_cents', 'later_cost_cents', 'total_cost_cents']
+    this.change('inventory_items', to.id, Object.fromEntries(k.map(x => [x, to[x] + it[x]]))); this.put('counted_units', { ...b, units: b.units + u.units }); this.put('counted_units', { ...u, merged: true }); this.change('inventory_items', id, { status: 'voided' })
+    this.post(null, null, id, 'counted', 'inventory', -it.total_cost_cents, d); this.post(null, null, to.id, 'counted', 'inventory', it.total_cost_cents, d)
+  }
+  /** Parts of a batch that really left: sold, lost or damaged. */
+  private gone(batch: string) { return this.by('counted_units', 'part_of', batch).some(u => !u.merged) }
+
   reversalOf(id: string) { return this.by('transaction_corrections', 'original_transaction_id', id).find(c => c.correction_type === 'reversal') }
   correctionsOfLine(id: string) { return sum(this.by('transaction_corrections', 'corrected_line_id', id).map(c => c.difference_cents)) }
   private correct(p: any) {
@@ -158,7 +184,7 @@ export class Book {
     if (p.correction_type === 'amount') {
       const ln = this.get('transaction_lines', p.corrected_line_id), diff: number = p.difference_cents
       if (!ln || ln.transaction_id !== o.id) return stop('LINE_NOT_FOUND')
-      if (!diff) stop('NO_DIFFERENCE')
+      if (!diff) stop('NO_DIFFERENCE'); if (o.kind === 'purchase' && this.gone(ln.item_id)) stop('UNITS_ALREADY_LEFT')
       const before = this.correctionsOfLine(ln.id); this.add('transaction_corrections', { ...note, correction_type: 'amount', corrected_line_id: ln.id, difference_cents: diff })
       if (o.kind === 'purchase') {
         const exit = this.get('item_exits', ln.item_id), kind = exit && this.get('transactions', this.get('transaction_lines', exit.transaction_line_id)!.transaction_id)!.kind
@@ -175,6 +201,7 @@ export class Book {
       const lines = this.by('transaction_lines', 'transaction_id', o.id), amounts = this.by('transaction_corrections', 'original_transaction_id', o.id).filter(c => c.correction_type === 'amount').map(c => c.correction_transaction_id)
       this.add('transaction_corrections', { ...note, correction_type: 'reversal', corrected_line_id: null, difference_cents: null })
       if (lines.some(l => l.direction === 'in' && this.get('item_exits', l.item_id))) stop('REVERSE_LATER_TRANSACTION_FIRST')
+      if (lines.some(l => l.direction === 'in' && this.gone(l.item_id))) stop('UNITS_ALREADY_LEFT')
       if (lines.some(l => l.direction === 'in' && this.grading(l.item_id))) stop('ITEM_AT_GRADING')
       const groups = new Map<string, Row>()
       for (const id of [o.id, ...amounts]) for (const l of this.by('ledger_entries', 'transaction_id', id)) { const k = [l.item_id, l.origin_kind, l.account].join(), g = groups.get(k); g ? g.s += l.amount_cents : groups.set(k, { ...l, s: l.amount_cents }) }
@@ -182,7 +209,7 @@ export class Book {
       const left = (item: string, account: string) => sum(this.by('ledger_entries', 'item_id', item).filter(l => l.account === account).map(l => l.amount_cents))
       for (const ln of lines) {
         const moved = left(ln.item_id, 'cost_of_sales'); this.post(t, null, ln.item_id, o.kind, 'cost_of_sales', -moved, d); this.post(t, null, ln.item_id, o.kind, 'inventory', moved, d)
-        if (ln.direction === 'out') { this.write('item_exits', ln.item_id, undefined); this.change('inventory_items', ln.item_id, { status: 'in_stock' }) }
+        if (ln.direction === 'out') { this.write('item_exits', ln.item_id, undefined); this.change('inventory_items', ln.item_id, { status: 'in_stock' }); if (this.get('counted_units', ln.item_id)?.part_of) this.merge(ln.item_id, d) }
         else { if (left(ln.item_id, 'inventory') !== 0) stop('CORRECT_ITEM_EXPENSES_FIRST'); this.change('inventory_items', ln.item_id, { status: 'voided', for_sale: false }) }
       }
     } else stop('UNKNOWN_CORRECTION_TYPE')
@@ -368,17 +395,17 @@ export class Book {
   figures() {
     const a: Row = {}, n = (k: string) => a[k] ?? 0; let bought = 0
     for (const l of this.table('ledger_entries').values()) { a[l.account] = n(l.account) + l.amount_cents; if (l.account === 'cash' && l.origin_kind === 'purchase') bought -= l.amount_cents }
-    let value = 0, unreal = 0, compared = 0, items = 0, noValue = 0, noCost = 0; const count: Row = { available: 0, sold: 0, traded: 0, sealed: 0 }
+    let value = 0, unreal = 0, compared = 0, items = 0, noValue = 0, noCost = 0, counted = 0; const count: Row = { available: 0, sold: 0, traded: 0, sealed: 0 }
     for (const i of this.table('inventory_items').values()) {
       const held = HELD.includes(i.status), card = i.item_kind === 'card'
       if (card && i.status === 'sold') count.sold++; if (card && i.status === 'traded') count.traded++
-      if (!held) continue
+      if (!held) continue; if (i.item_kind === 'counted') { counted += i.total_cost_cents; continue }   // kept by quantity, apart from the cards
       items++; card ? count.available++ : count.sealed++; const v = this.value(i.id)?.eur_cents
       if (v == null) noValue++; else value += v
       if (!i.cost_is_known) noCost++; else if (v != null) { unreal += v - i.total_cost_cents; compared += i.total_cost_cents }
     }
     const gross = -(n('sales_revenue') + n('shipping_charged')), fees = n('platform_fees') + n('sale_expenses'), ship = n('shipping_paid'), cogs = n('cost_of_sales'), general = n('general_expense'), woff = n('write_off'), net = gross - fees - ship, realised = net - cogs - n('trade_gain'), invested = n('inventory') + cogs + woff
-    return { current_acquisition_cost_cents: n('inventory'), lifetime_acquisition_cost_cents: invested, gross_sales_cents: gross, net_sales_revenue_cents: net, cost_of_sales_cents: cogs, realised_profit_cents: realised, realised_profit_percent: percent(net - cogs, cogs),
+    return { current_acquisition_cost_cents: n('inventory') - counted, lifetime_acquisition_cost_cents: invested, gross_sales_cents: gross, net_sales_revenue_cents: net, cost_of_sales_cents: cogs, realised_profit_cents: realised, realised_profit_percent: percent(net - cogs, cogs),
       collection_value_cents: value, unrealised_profit_cents: unreal, unrealised_profit_percent: percent(unreal, compared), total_expenses_cents: fees + ship + general, general_expenses_cents: general, write_offs_cents: woff, overall_result_cents: realised - general - woff,
       items_held: items, items_without_value: noValue, items_without_known_cost: noCost, overall_roi_percent: percent(realised - general - woff + unreal, invested), total_purchases_cents: bought, cards_available: count.available, cards_sold: count.sold, cards_traded: count.traded, sealed_available: count.sealed }
   }
@@ -399,7 +426,7 @@ export class Book {
   valueOn(day: string) {
     let value = 0, cost = 0, gain = 0
     for (const i of this.table('inventory_items').values()) {
-      if (i.status === 'voided' || i.acquired_on > day) continue
+      if (i.status === 'voided' || i.acquired_on > day || i.item_kind === 'counted') continue
       const e = this.get('item_exits', i.id); if (e && this.get('transactions', this.get('transaction_lines', e.transaction_line_id)!.transaction_id)!.occurred_on <= day) continue
       const v = this.value(i.id, day)?.eur_cents; value += v ?? 0; cost += i.total_cost_cents; if (v != null && i.cost_is_known) gain += v - i.total_cost_cents
     }

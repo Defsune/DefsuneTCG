@@ -14,16 +14,16 @@ export function purchaseNumber(b: Book, id: string) {
   return last.m.get(id) ?? ''
 }
 export type Purchase = { id: string; no: string; date: string; title: string; items: string[]; count: number; person: string; source: string; sourceKind: string; payment: string; kind: Kind; subtotal: number; discount: number; shipping: number; expenses: number; corrected: number; total: number; reversed: boolean; receipts: number; parts: { type: string; set: string; cents: number; n: number }[]; text: string }
-const typeOf = (b: Book, item: Row) => { if (item.item_kind === 'sealed') return SEALED[b.get('sealed_products', b.get('sealed_units', item.id)?.sealed_product_id)?.type_code] ?? 'Other sealed'; return b.get('card_copies', item.id)?.grading_company_code ? 'Graded cards' : 'Raw cards' }
+const typeOf = (b: Book, item: Row) => { if (item.item_kind === 'counted') return b.get('sealed_products', b.get('sealed_units', item.id)?.sealed_product_id)?.counted === 'pcg' ? 'PCG graded stock' : 'Bulk cards'; if (item.item_kind === 'sealed') return SEALED[b.get('sealed_products', b.get('sealed_units', item.id)?.sealed_product_id)?.type_code] ?? 'Other sealed'; return b.get('card_copies', item.id)?.grading_company_code ? 'Graded cards' : 'Raw cards' }
 export function purchases(b: Book): Purchase[] {
   const out: Purchase[] = []
   for (const p of b.all('purchases')) {
     const id = p.transaction_id as string, t = b.get('transactions', id)!, lines = b.by('transaction_lines', 'transaction_id', id).slice().sort((x, y) => x.line_number - y.line_number), ch = b.get('channels', t.channel_id), names: string[] = [], parts = new Map<string, { type: string; set: string; cents: number; n: number }>(); let corrected = 0
     for (const l of lines) {
       const i = b.get('inventory_items', l.item_id)!, card = b.get('cards', b.get('card_versions', b.get('card_copies', i.id)?.card_version_id)?.card_id), box = b.get('sealed_products', b.get('sealed_units', i.id)?.sealed_product_id), set = b.get('card_sets', (card ?? box)?.set_id)?.name ?? '', fix = b.correctionsOfLine(l.id), type = typeOf(b, i), k = type + '|' + set, g = parts.get(k) ?? { type, set, cents: 0, n: 0 }
-      names.push((card ?? box)?.name ?? 'Item'); corrected += fix; g.cents += l.item_cost_cents + fix; g.n++; parts.set(k, g)
+      names.push(((card ?? box)?.name ?? 'Item') + (box?.counted ? ` × ${b.get('counted_units', i.id)!.units_in}` : '')); corrected += fix; g.cents += l.item_cost_cents + fix; g.n++; parts.set(k, g)
     }
-    const all = [...parts.values()], sealed = all.every(x => !/cards$/.test(x.type)), discount = p.discount_cents ?? 0, total = p.items_cents + p.shipping_cents + p.fees_cents + corrected, no = purchaseNumber(b, id)
+    const all = [...parts.values()], sealed = all.every(x => !/(cards|stock)$/.test(x.type)), discount = p.discount_cents ?? 0, total = p.items_cents + p.shipping_cents + p.fees_cents + corrected, no = purchaseNumber(b, id)
     out.push({ id, no, date: t.occurred_on, title: names[0] + (names.length < 2 ? '' : names.every(x => x === names[0]) ? ` × ${names.length}` : ` and ${names.length - 1} more`), items: lines.map(l => l.item_id), count: lines.length, person: t.counterparty ?? '', source: ch?.name ?? '', sourceKind: ch?.kind ?? '', payment: p.payment_method ?? '', kind: p.purchase_type === 'collection' ? 'collection' : sealed ? 'sealed' : lines.length === 1 ? 'single' : 'multiple', subtotal: p.items_cents + discount, discount, shipping: p.shipping_cents, expenses: p.fees_cents, corrected, total, reversed: !!b.reversalOf(id), receipts: b.by('receipts', 'transaction_id', id).filter(r => !r.deleted_at && !r.removed_at).length, parts: all,
       text: [no, ...names, ...all.map(x => x.set), t.counterparty, ch?.name, t.notes, p.order_reference, PAYMENT[p.payment_method]].join(' ').toLowerCase() })
   }
