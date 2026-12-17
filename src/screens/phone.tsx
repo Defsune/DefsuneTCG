@@ -1,4 +1,5 @@
 // First opening, backups, settings and photos for the version that lives on the phone.
+import { handoff, takeHand } from '../lib/incoming'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as device from '../lib/device'
 import { actAll, allChanges, canKeep, currentSpace, isTest, openSpace, resetTest, testChanges, useBook } from '../lib/store'
@@ -44,6 +45,7 @@ export function Backups() {
     } catch (e) { say(<Note tone="loss" title="Backup not made.">{(e as Error).message === 'BACKUP_TOO_LARGE' ? 'It would be larger than 4 GB. Save the records only.' : 'Try again.'} Your records on this phone are unchanged.</Note>) } finally { setBusy('') }
   }
   const look = async (get: () => Promise<Blob>) => { setMsg(null); setFound(null); setBusy('Checking the backup…'); try { const f = await get(); if (await isLocked(f)) { setKey(''); setLocked(f); return } setFound(await readBackup(f, count('Checking the backup, file'))); setLocked(null) } catch (e) { say(<Note tone="loss" title="Nothing was changed.">{BAD[(e as Error).message] ?? BAD.NOT_A_BACKUP}</Note>) } finally { setBusy('') } }
+  useEffect(() => { if (handoff && !handoff.into && !isTest()) { const h = takeHand()!; void look(async () => h.file) } }, [])
   const put = async () => { if (!found) return; setBusy('Restoring…'); try { const n = found.data.change_count; await restore(found); await device.setMeta('changes_at_backup', n); await device.setMeta('last_backup', Date.parse(found.data.created_at)); setFound(null); b.refresh(); const c = await checkImages(); say(c.bad || c.badPhotos ? <Note tone="warning" title="Backup restored, with images missing.">{c.bad} card images and {c.badPhotos} photos were not in the file. Your records are complete.</Note> : <Note tone="gain" title="Backup restored.">Your collection is as it was on {when(Date.parse(found.data.created_at))}. All {c.withPicture} card images and {c.photos} photos were checked and are present.</Note>) } catch (e) { say(<Note tone="loss" title="Not restored.">{(e as Error).name === 'QuotaExceededError' ? 'This phone has too little free storage.' : 'Try again.'} Your records are unchanged.</Note>) } finally { setBusy('') } }
   const F = found && { items: found.book.all('inventory_items').filter(i => i.status !== 'voided').length, tx: found.book.all('transactions').length, f: found.book.figures() }, now = allChanges().length
   return <><Head eyebrow="Tools" title="Backups" /><div ref={top}>{busy ? <p className="muted" role="status">{busy}</p> : msg}</div>

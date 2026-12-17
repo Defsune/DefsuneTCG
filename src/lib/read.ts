@@ -88,10 +88,18 @@ async function pdf(b: ArrayBuffer, isHeader: (cells: string[]) => boolean): Prom
   const slip = beckett(raw); if (slip) return slip
   notes.push('A PDF stores positions, not columns. Compare the records with the original.'); return { format: 'PDF', blocks, notes }
 }
+/** Lists inside a JSON file. Each list of records becomes a table, and a field inside a field gets a name like card.set. */
+export function fromJson(text: string): Opened {
+  let d: any; try { d = JSON.parse(text) } catch { throw new Error('NOT_READABLE') } if (d?.app === 'DEFSUNETCG' && Array.isArray(d.changes)) throw new Error('IS_BACKUP')
+  const blocks: Block[] = [], rec = (x: any) => x && typeof x === 'object' && !Array.isArray(x), flat = (x: any, at = ''): Record<string, Cell> => Object.assign({}, ...Object.entries(x).map(([k, v]) => rec(v) ? flat(v, `${at}${k} `) : { [at + k]: v == null ? '' : typeof v === 'number' ? v : typeof v === 'boolean' ? (v ? 'yes' : 'no') : Array.isArray(v) ? v.map(y => rec(y) ? JSON.stringify(y) : String(y)).join(', ') : String(v) }))
+  const walk = (x: any, name: string, deep: number) => { if (Array.isArray(x)) { const l = x.filter(rec); if (!l.length) return; const rows = l.map(y => flat(y)), head = [...new Set(rows.flatMap(r => Object.keys(r)))]; blocks.push({ where: name || 'Records', title: name, own: true, grid: [head, ...rows.map(r => head.map(h => r[h] ?? ''))] }) } else if (rec(x) && deep < 4) for (const [k, v] of Object.entries(x)) walk(v, k, deep + 1) }
+  walk(d, '', 0); if (!blocks.length && rec(d)) { const r = flat(d); blocks.push({ where: 'Record', grid: [Object.keys(r), Object.values(r)] }) } if (!blocks.length) throw new Error('NOTHING'); return { format: 'JSON', blocks, notes: [] }
+}
 export const fromText = (t: string, format = 'Text', where = 'Line'): Opened => { const by = separatorOf(t); return { format, notes: [], blocks: [{ where, lines: t.split(/\r?\n/), first: 1, ...(by ? { grid: separated(t, by) } : {}) }] } }
 export async function readFile(f: File, isHeader: (cells: string[]) => boolean): Promise<Opened & { hash: string }> {
   if (f.size > MAX) throw new Error('TOO_LARGE'); if (!f.size) throw new Error('EMPTY'); const b = await f.arrayBuffer(), u = new Uint8Array(b.slice(0, 8)), hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map(x => x.toString(16).padStart(2, '0')).join('')
   if (u[0] === 0x50 && u[1] === 0x4b) { let z: JSZip; try { z = await JSZip.loadAsync(b) } catch { throw new Error('NOT_READABLE') } if (z.file('xl/workbook.xml')) return { ...await excel(z), hash }; if (z.file('word/document.xml')) return { ...await word(z), hash }; throw new Error(z.file('backup.json') ? 'IS_BACKUP' : 'NOT_SUPPORTED') }
   if (u[0] === 0x25 && u[1] === 0x50) return { ...await pdf(b, isHeader), hash }; if (u[0] === 0xd0 && u[1] === 0xcf) throw new Error('OLD_OFFICE'); if (/\.(xlsx|docx|pdf)$/i.test(f.name)) throw new Error('NOT_READABLE'); if (new Uint8Array(b.slice(0, 4000)).includes(0) && u[0] < 0xfe) throw new Error('NOT_SUPPORTED')
-  const csv = /\.(csv|tsv)$/i.test(f.name); return { ...fromText(decode(b), csv ? 'CSV' : 'Text', csv ? 'Row' : 'Line'), hash }
+  const t = decode(b); if (/\.json$/i.test(f.name) || /^\s*(\[\s*\{|\{\s*")/.test(t)) return { ...fromJson(t), hash }
+  const csv = /\.(csv|tsv)$/i.test(f.name); return { ...fromText(t, csv ? 'CSV' : 'Text', csv ? 'Row' : 'Line'), hash }
 }

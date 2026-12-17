@@ -73,7 +73,9 @@ async function saveStep(list: Op[], label: string, photo?: device.Photo | device
   const files = photo ? Array.isArray(photo) ? photo : [photo] : []
   if (files.some(photo => book.by('photos', 'item_id', photo.item_id).some(r => !r.deleted_at && r.sha256 === photo.sha256))) return 'SAME_PHOTO'
   const undo = async () => { if (keeps) await loadSpace(space); else { book = replay(log, space === 'test' ? demoBook(base) : new Book()); tell() } }
-  for (const o of list) { const r = book.apply(o); if (r.status !== 'applied') { await undo(); return r.error_code ?? 'UNKNOWN' } }
+  // a large import is worked through in short pieces, so the phone keeps answering. It is still saved as one step: all of it or nothing
+  const big = list.length > 400, tell2 = (n: number) => { if (big) dispatchEvent(new CustomEvent('saving', { detail: { n, of: list.length } })) }; let t = performance.now()
+  try { for (const [n, o] of list.entries()) { if (big && performance.now() - t > 40) { tell2(n); await new Promise(r => setTimeout(r)); t = performance.now() } const r = book.apply(o); if (r.status !== 'applied') { await undo(); return r.error_code ?? 'UNKNOWN' } } } finally { tell2(list.length) }
   const at = new Date().toISOString(), rows: device.Change[] = list.map(o => ({ ...o, operation_id: newId(), created_at: at, label }))
   if (keeps) try { await device.append(space, log.length, rows, files.map(photo => ({ photo, same: pictures.get(photo.sha256) }))) } catch (e) { await undo(); return (e as Error).message === 'CHANGED_IN_ANOTHER_TAB' ? 'CHANGED_IN_ANOTHER_TAB' : (e as Error).name === 'QuotaExceededError' ? 'PHONE_FULL' : 'NOT_SAVED' }
   log.push(...rows); if (files.length || list.some(o => ['photos', 'receipts'].includes(o.payload.table))) if (keeps) await readThumbs(); tell(); tabs?.postMessage(1); return null

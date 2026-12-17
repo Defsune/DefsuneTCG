@@ -47,10 +47,15 @@ export class Book {
   }
   put(t: string, row: Row) { this.write(t, String(row[keyOf(t)]), row) }
   private write(t: string, key: string, row: Row | undefined) {
-    this.stamp++; const m = this.table(t), before = m.get(key); this.undo?.push(() => { this.stamp++; before ? m.set(key, before) : m.delete(key); this.forget(t) })
-    row ? m.set(key, row) : m.delete(key); this.forget(t)
+    this.stamp++; const m = this.table(t), before = m.get(key); this.undo?.push(() => { const now = m.get(key); this.stamp++; before ? m.set(key, before) : m.delete(key); this.keep(t, now, before) })
+    row ? m.set(key, row) : m.delete(key); this.keep(t, before, row)
   }
-  private forget(t: string) { for (const k of this.index.keys()) if (k.startsWith(t + '.')) this.index.delete(k) }
+  /** Brings each index of a table up to date for one changed record. Lists are replaced, never changed, because someone may be going through them. */
+  private keep(t: string, was: Row | undefined, now: Row | undefined) {
+    for (const [k, m] of this.index) { if (!k.startsWith(t + '.')) continue; const c = k.slice(t.length + 1); if (c.startsWith('@')) { this.index.delete(k); continue } const a = was && String(was[c]), b = now && String(now[c])
+      if (was && now && a !== b) { this.index.delete(k); continue }   // it moves to another list, in the order of the table
+      if (was && now) m.set(a!, (m.get(a!) ?? []).map(r => r === was ? now : r)); else if (now) m.set(b!, [...m.get(b!) ?? [], now]); else if (was) m.set(a!, (m.get(a!) ?? []).filter(r => r !== was)) }
+  }
   private add(t: string, row: Row) { if (this.get(t, row[keyOf(t)])) stop('DUPLICATE_RECORD'); this.put(t, row) }
   private change(t: string, key: string, values: Row) { const r = this.get(t, key); if (!r) return stop('RECORD_NOT_FOUND'); this.put(t, { ...r, ...values, ...('version' in r ? { version: r.version + 1 } : {}) }) }
   private post(transaction_id: string | null, expense_id: string | null, item_id: string | null, origin_kind: string, account: string, amount_cents: number, posted_on: string) {
@@ -342,6 +347,20 @@ export class Book {
       } else this.dropSubmission({ submission_id: s.id, at: p.at })
       for (const t of u.txs) stock(t)
     } else if (u.k === 'edit') { const r = this.get(u.table, u.key) ?? stop('RECORD_NOT_FOUND'); for (const [k, v] of Object.entries(u.after)) if ((r[k] ?? null) !== (v ?? null)) stop('CHANGED_SINCE'); this.change(u.table, u.key, u.before) }
+    else if (u.k === 'sale') {
+      if (this.reversalOf(u.tx)) return; if (this.by('transaction_corrections', 'original_transaction_id', u.tx).length || this.by('receipts', 'transaction_id', u.tx).some(x => !x.deleted_at) || this.by('invoices', 'record_id', u.tx).length) stop('HAS_LATER_RECORDS')
+      this.correct({ id: `${p.id}-s`, original_transaction_id: u.tx, occurred_on: this.get('transactions', u.tx)!.occurred_on, correction_type: 'reversal', reason })
+    } else if (u.k === 'expense') {
+      const e = this.get('additional_expenses', u.id) ?? stop('EXPENSE_NOT_FOUND'); if (this.by('additional_expenses', 'corrects_expense_id', u.id).length) return; if (this.by('receipts', 'transaction_id', u.id).some(x => !x.deleted_at)) stop('HAS_LATER_RECORDS')
+      this.expense({ id: `${p.id}-e`, corrects_expense_id: u.id, incurred_on: e.incurred_on, description: e.description, reason })
+    } else if (u.k === 'made') {
+      const r = this.get(u.table, u.id); if (!r || r.deleted_at || r.archived_at || r.cancelled_on) return
+      if (u.table === 'parties' && (this.all('finance').some(f => f.party_id === u.id) || this.all('parties').some(x => x.merged_into === u.id))) stop('CONTACT_IN_USE')
+      if (u.table === 'listings' && r.updated_at !== r.created_at) stop('CHANGED_SINCE')
+      if (u.table === 'sealed_products') { if (!this.by('counted_units', 'product_id', u.id).some(x => this.get('inventory_items', x.item_id)?.status !== 'voided')) this.change(u.table, u.id, { archived_at: p.at }); return }
+      if (u.table === 'other_income') { if (this.by('invoices', 'record_id', u.id).length || this.by('receipts', 'transaction_id', u.id).some(x => !x.deleted_at)) stop('HAS_LATER_RECORDS'); this.change(u.table, u.id, { cancelled_on: r.received_on, cancel_reason: reason }); return }
+      this.change(u.table, u.id, { deleted_at: p.at })
+    } else if (u.k === 'files') { for (const t of ['photos', 'receipts']) for (const r of this.by(t, 'import_id', p.import_id)) if (!r.deleted_at) this.change(t, r.id, { deleted_at: p.at }) }
     else if (u.k === 'value') { if (this.get('item_valuations', u.id)) this.write('item_valuations', u.id, undefined) }
     else if (u.k === 'draft') { if (this.get('import_drafts', u.id)?.status === 'open') this.change('import_drafts', u.id, { status: 'discarded' }) }
   }

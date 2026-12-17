@@ -38,7 +38,7 @@ export const FIELDS = {
   notes: F('Notes', 'text', 'notes,note,comment,comments,remarks,observations,notas,nota,comentarios,observaciones'),
   sealed: F('Product type', 'sealed', 'product type,sealed type,type of product,type,tipo,tipo producto,tipo de producto'),
   company: F('Grading company', 'company', 'grading company,company,grader,graded by,grading,grading service,empresa,compania,certificadora,gradeadora'),
-  grade: F('Grade', 'grade', 'grade,final grade,score,grade received,graded,nota final,grado,puntuacion,calificacion'),
+  grade: F('Grade', 'grade', 'grade,final grade,score,grade received,graded,nota,nota final,grado,puntuacion,calificacion'),
   expected: F('Expected grade', 'grade', 'expected grade,estimated grade,predicted grade,grado esperado,nota esperada'),
   cert: F('Certificate number', 'text', 'certificate,certificate number,cert,cert number,cert no,certification number,certification,certificado,numero certificado,n certificado,slab number'),
   graded_on: F('Grading date', 'date', 'grading date,graded on,date graded,fecha gradeo'),
@@ -217,6 +217,7 @@ export function pick(opts: Field[], values: Cell[], dest: Dest): Field | '' {
   if (opts[0] === 'game' && !values.some(x => VALUES.game.has(key(x)))) return ''
   const v = values.filter(x => x !== '').slice(0, 30), share = (f: Field) => v.length ? v.filter(x => { const r = readValue(f, x); return !r.bad && !(f === 'company' && r.v === 'Other') && !(f === 'sealed' && !r.v) }).length / v.length : 0, o = opts[0]
   if (o === 'condition' && v.length && share('condition') < .5 && share('status') >= .5) return 'status'; if (o === 'status' && share('status') < .5 && share('condition') >= .5) return 'condition'; if (o === 'date' && dest === 'grading') return 'sent_on'
+  if (o === 'notes' && opts.includes('grade')) return share('grade') >= .9 ? 'grade' : 'notes'   // “Nota” is a note or a grade
   if (o === 'sealed') return share('sealed') >= .5 ? 'sealed' : share('game') >= .5 && v.every(x => VALUES.game.has(key(x))) ? 'game' : dest === 'sealed' ? 'sealed' : share('variant') ? 'variant' : ''; if (o === 'ship_to' && dest === 'purchases') return 'ship'; if (o === 'grade' && v.length && share('grade') < .4 && share('company') >= .5) return 'company'
   if (o === 'company' && v.length && share('company') === 0 && share('grade') >= .5) return 'grade'; return o ?? ''
 }

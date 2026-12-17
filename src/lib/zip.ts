@@ -18,14 +18,14 @@ export async function zip(parts: Part[], step: (n: number) => void = () => {}): 
   }
   return new Blob([...out, ...index, bytes(22, v => { v.setUint32(0, 0x06054b50, true); v.setUint16(8, parts.length, true); v.setUint16(10, parts.length, true); v.setUint32(12, size, true); v.setUint32(16, at, true) })], { type: 'application/zip' })
 }
-export type Unzipped = { has: (name: string) => boolean; get: (name: string) => Promise<ArrayBuffer | undefined> }
+export type Unzipped = { names: () => string[]; sizeOf: (name: string) => number; has: (name: string) => boolean; get: (name: string) => Promise<ArrayBuffer | undefined> }
 /** Opens a ZIP without reading it all. Throws if it is cut off or is not a ZIP. */
 export async function unzip(file: Blob): Promise<Unzipped> {
   const tail = new DataView(await file.slice(Math.max(0, file.size - 65557)).arrayBuffer()); let e = tail.byteLength - 22; while (e >= 0 && tail.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error('NOT_A_ZIP')
   const size = tail.getUint32(e + 12, true), at = tail.getUint32(e + 16, true), v = new DataView(await file.slice(at, at + size).arrayBuffer()), all = new Map<string, { method: number; packed: number; full: number; crc: number; at: number }>()
   for (let o = 0; o + 46 <= v.byteLength && v.getUint32(o, true) === 0x02014b50;) { const n = v.getUint16(o + 28, true); all.set(new TextDecoder().decode(new Uint8Array(v.buffer, o + 46, n)), { method: v.getUint16(o + 10, true), crc: v.getUint32(o + 16, true), packed: v.getUint32(o + 20, true), full: v.getUint32(o + 24, true), at: v.getUint32(o + 42, true) }); o += 46 + n + v.getUint16(o + 30, true) + v.getUint16(o + 32, true) }
   if (all.size !== tail.getUint16(e + 10, true)) throw new Error('NOT_A_ZIP')
-  return { has: n => all.has(n), get: async n => {
+  return { names: () => [...all.keys()], sizeOf: n => all.get(n)?.full ?? 0, has: n => all.has(n), get: async n => {
     const x = all.get(n); if (!x) return undefined; const size = new TextEncoder().encode(n).length, buffer = await file.slice(x.at, x.at + 30 + size + 512 + x.packed).arrayBuffer(), h = new DataView(buffer); if (h.byteLength < 30 || h.getUint32(0, true) !== 0x04034b50) throw new Error('NOT_A_ZIP')
     const skip = 30 + h.getUint16(26, true) + h.getUint16(28, true), raw = skip + x.packed <= buffer.byteLength ? buffer.slice(skip, skip + x.packed) : await file.slice(x.at + skip, x.at + skip + x.packed).arrayBuffer(); if (raw.byteLength !== x.packed) throw new Error('NOT_A_ZIP'); if (x.method === 0) return raw
     if ('DecompressionStream' in globalThis) try { return await (await through(new Blob([raw]), new DecompressionStream('deflate-raw' as CompressionFormat))).arrayBuffer() } catch { throw new Error('NOT_A_ZIP') }
