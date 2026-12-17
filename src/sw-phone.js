@@ -10,3 +10,12 @@ self.addEventListener('fetch', e => {
 })
 // A tap on a price alert opens its card. The app itself decides when to show one; nothing is received from outside.
 self.addEventListener('notificationclick', e => { e.notification.close(); const view = '#view-' + (e.notification.data?.view || 'alerts'); e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async l => { const w = l.find(x => x.url.startsWith(self.registration.scope)); if (w) { await w.focus().catch(() => {}); w.postMessage({ view }) } else await self.clients.openWindow(self.registration.scope + view) })) })
+// Chrome may wake the installed app now and then. What is due was prepared by the app and is read from its own storage; nothing is sent or received.
+const meta = (mode, work) => new Promise((ok, no) => { const q = indexedDB.open('defsunetcg-device'); q.onupgradeneeded = () => q.transaction.abort(); q.onerror = () => no(q.error); q.onsuccess = () => { const d = q.result; try { const t = d.transaction('meta', mode), out = work(t.objectStore('meta')); t.oncomplete = () => { d.close(); ok(out.map(r => r.result)) }; t.onerror = () => { d.close(); no(t.error) } } catch (e) { d.close(); no(e) } } })
+async function due() {
+  const [on, plan, shown] = await meta('readonly', s => ['notices_on', 'notices_plan', 'notices_shown'].map(k => s.get(k))), now = Date.now(), was = shown || {}; let l = []
+  if (on && plan && Notification.permission === 'granted') { l = plan.items.filter(x => x.at <= now && !was[x.key] && now - x.at < 30 * 864e5); const show = (title, body, tag, view) => self.registration.showNotification(title, { body, tag, silent: !!plan.silent, icon: 'icons/v3-icon-192.png', data: { view } })
+    if (l.length > 3) await show('DEFSUNETCG', `${l.length} things need your attention`, 'notices', 'notifications'); else for (const x of l) await show(x.title, x.body, x.key, x.view) }
+  await meta('readwrite', s => [s.put({ ...was, ...Object.fromEntries(l.map(x => [x.key, now])) }, 'notices_shown'), s.put({ at: now, shown: l.length }, 'notices_wake')])
+}
+self.addEventListener('periodicsync', e => { if (e.tag === 'notices') e.waitUntil(due().catch(() => {})) })

@@ -66,6 +66,7 @@ export class Book {
         case 'transaction.record': this.transaction(p); break
         case 'transaction.correct': this.correct(p); break
         case 'counted.out': this.countedOut(p); break
+        case 'notice.mark': for (const id of p.keys as string[]) { const o = this.get('notice_marks', id) ?? { id, read_at: null, gone_at: null }; this.put('notice_marks', p.how === 'read' ? { ...o, read_at: o.read_at ?? p.at } : p.how === 'unread' ? { ...o, read_at: null } : p.how === 'back' ? { ...o, gone_at: null } : { ...o, read_at: o.read_at ?? p.at, gone_at: p.at }) } break
         case 'expense.record': this.expense(p); break
         case 'lot.save': this.lot(p); break
         case 'prices.record': this.prices(p); break
