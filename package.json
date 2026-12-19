@@ -1,4 +1,4 @@
-{ "name": "defsunetcg", "version": "1.0.6", "private": true, "type": "module",
+{ "name": "defsunetcg", "version": "1.0.7", "private": true, "type": "module",
   "scripts": { "check": "tsc --noEmit", "build": "node build.mjs", "preview": "node build.mjs --preview", "deploy": "npm run build && npx wrangler deploy", "test": "bash tests/migration.sh && node tests/parity.test.mjs && node build.mjs --preview && node tests/preview.test.mjs && node tests/phone.test.mjs && node tests/inventory.test.mjs && node tests/sync.test.mjs && node tests/backup.test.mjs && node tests/app.test.mjs" },
   "dependencies": { "jszip": "3.10.1", "react": "19.2.8", "react-dom": "19.2.8" },
   "devDependencies": { "@types/react": "^19.0.0", "@types/react-dom": "^19.0.0", "esbuild": "0.28.2", "playwright": "1.63.0", "sharp": "^0.34.0", "typescript": "6.0.3", "wrangler": "^4.0.0" } }

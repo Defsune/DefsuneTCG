@@ -12,7 +12,7 @@ function use(raw: Raw) {
   const out: Found[] = []
   for (const s of raw.s) for (const [id, name, r, fin, species] of s.k) {
     const own = /^\d+$/.test(id), n = own ? s.o ? `${id}/${String(s.o).padStart(/^0/.test(id) || s.d >= '2020-02' ? 3 : 1, '0')}` : id : id, shown = s.l === 'ja' ? english(species ?? '', name) : name
-    out.push({ key: `${s.l}-${s.i}-${id}`, name: shown, original: s.l === 'ja' ? name : '', set: s.n, code: s.c, total: s.o, number: n, rarity: raw.r[r], type: fin & 16 ? 'Trainer' : fin & 32 ? 'Energy' : 'Pokémon', finish: fin & 1 ? 'normal' : fin & 2 ? 'holo' : fin & 4 ? 'reverse_holo' : 'normal', language: s.l, year: s.d.slice(0, 4), image: `${s.e}/${pictureSet(s.i)}/${id}`, api: `${s.i}-${id}`, text: plain(`${shown} ${s.l === 'ja' ? name : ''} ${s.n} ${s.c}`) })
+    out.push({ key: `${s.l}-${s.i}-${id}`, name: shown, original: s.l === 'ja' ? name : '', set: s.n, code: s.c, total: s.o, number: n, rarity: raw.r[r], type: fin & 16 ? 'Trainer' : fin & 32 ? 'Energy' : 'Pokémon', finish: fin & 1 ? 'normal' : fin & 2 ? 'holo' : fin & 4 ? 'reverse_holo' : 'normal', language: s.l, year: s.d.slice(0, 4), image: `${s.e}/${pictureSet(s.i)}/${id}`, api: `${s.i}-${id}`, text: plain(`${shown} ${s.l === 'ja' ? name : ''} ${s.n} ${s.c}` + (/30th/i.test(s.n) ? ' 30th anniversary aniversario' : /^celebrations/i.test(s.n) ? ' 25th anniversary aniversario' : '')) })
   }
   list = out; date = raw.v; state = 'ready'; ls.forEach(f => f())
 }
