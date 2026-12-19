@@ -65,6 +65,7 @@ export function parent(route: string) {
   if (route.startsWith('income-')) return 'income'
   if (route.startsWith('tx-')) return 'history'
   if (route.startsWith('purchase-')) return 'purchases'
+  if (route.startsWith('prices-edit')) return 'inventory'
   if (route.startsWith('migration-')) return 'migration'
   if (route === 'outside-invoices') return 'invoices'
   if (route.startsWith('import-')) return 'import'

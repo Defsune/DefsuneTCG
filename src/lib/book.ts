@@ -243,13 +243,21 @@ export class Book {
   // ------------------------------------------------------------ cost of historical inventory
   /** A card from before the books gets its cost only from a document, reviewed by the accountant. Only while it is still yours, so no finished sale ever changes. */
   private costRecord(p: any) {
-    const it = this.get('inventory_items', p.item_id) ?? stop('ITEM_NOT_FOUND'); if (!HELD.includes(it.status)) stop('COST_ONLY_WHILE_OWNED'); if (it.cost_is_known) stop('COST_ALREADY_KNOWN'); if (this.get('transactions', it.acquisition_transaction_id)?.kind !== 'initial_stock') stop('COST_ONLY_HISTORICAL')
+    const it = this.get('inventory_items', p.item_id) ?? stop('ITEM_NOT_FOUND'); if (!HELD.includes(it.status)) stop('COST_ONLY_WHILE_OWNED'); if (!p.own && it.cost_is_known) stop('COST_ALREADY_KNOWN'); if (this.get('transactions', it.acquisition_transaction_id)?.kind !== 'initial_stock') stop('COST_ONLY_HISTORICAL')
+    if (p.own) { // your own cost basis, without a document. It can replace an earlier one of your own, never a documented one
+      if (!Number.isInteger(p.cents) || p.cents < 0) stop('AMOUNT_NEEDED'); const live = this.by('cost_records', 'item_id', it.id).filter(c => !c.undone_on); if (live.some(c => !c.own)) stop('COST_DOCUMENTED'); const was = it.cost_is_known ? it.acquisition_price_cents : null, diff = p.cents - (was ?? 0); if (was === p.cents) stop('NO_DIFFERENCE')
+      for (const c of live) this.change('cost_records', c.id, { undone_on: p.on, undo_reason: 'Replaced by a new cost basis' })
+      this.add('cost_records', { id: p.id, item_id: it.id, cents: p.cents, recorded_on: p.on, reviewed_by: null, reviewed_on: null, receipt_id: null, note: p.note ?? null, undone_on: null, undo_reason: null, own: true, was_cents: was })
+      this.change('inventory_items', it.id, { acquisition_price_cents: p.cents, total_cost_cents: it.total_cost_cents + diff, cost_is_known: true }); if (diff) { this.post(null, null, it.id, 'initial_stock', 'inventory', diff, p.on); this.post(null, null, null, 'initial_stock', 'initial_stock', -diff, p.on) } return
+    }
+    if (it.cost_is_known) stop('COST_ALREADY_KNOWN')
     if (!Number.isInteger(p.cents) || p.cents < 0) stop('AMOUNT_NEEDED'); if (!p.reviewed_by?.trim() || !p.reviewed_on) stop('REVIEW_NEEDED'); const doc = this.get('receipts', p.receipt_id); if (!doc || doc.deleted_at || doc.removed_at || doc.transaction_id !== it.acquisition_transaction_id) stop('EVIDENCE_NEEDED')
     this.add('cost_records', { id: p.id, item_id: it.id, cents: p.cents, recorded_on: p.on, reviewed_by: p.reviewed_by.trim(), reviewed_on: p.reviewed_on, receipt_id: p.receipt_id, note: p.note ?? null, undone_on: null, undo_reason: null })
     this.change('inventory_items', it.id, { acquisition_price_cents: p.cents, total_cost_cents: it.total_cost_cents + p.cents, cost_is_known: true }); this.post(null, null, it.id, 'initial_stock', 'inventory', p.cents, p.on); this.post(null, null, null, 'initial_stock', 'initial_stock', -p.cents, p.on)
   }
   private costUndo(p: any) {
     const c = this.get('cost_records', p.record_id) ?? stop('RECORD_NOT_FOUND'), it = this.get('inventory_items', c.item_id)!; if (c.undone_on) stop('ALREADY_REVERSED'); if (!p.reason?.trim()) stop('REASON_NEEDED'); if (!HELD.includes(it.status)) stop('COST_ONLY_WHILE_OWNED')
+    if (c.own) { const was = c.was_cents ?? null, diff = c.cents - (was ?? 0); this.change('cost_records', c.id, { undone_on: p.on, undo_reason: p.reason.trim() }); this.change('inventory_items', it.id, { acquisition_price_cents: was ?? 0, total_cost_cents: it.total_cost_cents - diff, cost_is_known: was != null }); if (diff) { this.post(null, null, it.id, 'initial_stock', 'inventory', -diff, p.on); this.post(null, null, null, 'initial_stock', 'initial_stock', diff, p.on) } return }
     this.change('cost_records', c.id, { undone_on: p.on, undo_reason: p.reason.trim() }); this.change('inventory_items', it.id, { acquisition_price_cents: it.acquisition_price_cents - c.cents, total_cost_cents: it.total_cost_cents - c.cents, cost_is_known: false }); this.post(null, null, it.id, 'initial_stock', 'inventory', -c.cents, p.on); this.post(null, null, null, 'initial_stock', 'initial_stock', c.cents, p.on)
   }
   // ------------------------------------------------------------ grading
