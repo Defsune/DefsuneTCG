@@ -19,6 +19,7 @@ export const PAGES: Page[] = [
   p('purchases', 'Purchases', 'M12 4v12M7 11l5 5 5-5M4 20h16'),
   p('migration', 'Data Migration Center', 'M4 7h11M11 3l4 4-4 4M20 17H9M13 13l-4 4 4 4'),
   p('import', 'Import', 'M12 3v11M8 10l4 4 4-4M5 14v6h14v-6M5 4h3M16 4h3'),
+  p('contracts', 'Purchase Contracts', 'M7 3h7l4 4v14H7zM14 3v4h4M9 12h6M9 15h4M9 19c1-1.5 2-1.5 3 0s2 1.5 3 0'),
   p('trades', 'Trades', 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4'),
   p('history', 'Transaction History', 'M12 7v5l3 2M12 3a9 9 0 1 1-9 9M3 5v5h5'),
   p('research', 'Market Research', 'M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM14.5 14.5L20 20M8 11l2-2 1.5 1.5L13 8'),
@@ -45,9 +46,9 @@ export const PAGES: Page[] = [
 const at = (...ids: string[]) => ids.map(i => PAGES.find(p => p.id === i)!)
 export const ICON = Object.fromEntries(PAGES.map(p => [p.id, p.icon]))
 /** Computer sidebar */
-export const GROUPS = [{ name: 'Overview', pages: at('home', 'notifications', 'analytics', 'reports') }, { name: 'Inventory', pages: at('inventory', 'stock-bulk', 'stock-pcg', 'sealed', 'graded', 'grading', 'import', 'migration', 'collections') }, { name: 'Trading', pages: at('sell', 'listings', 'bulk', 'lot-builder', 'purchases', 'trades', 'history') }, { name: 'People', pages: at('customers', 'suppliers') }, { name: 'Private', pages: at('cash') }, { name: 'Accounting', pages: at('finance', 'reconcile', 'expenses', 'income', 'invoices', 'contacts', 'opening-stock', 'accountant', 'tax-settings') }, { name: 'Prices', pages: at('portfolio', 'prices', 'watchlist', 'alerts', 'research') }, { name: 'Tools', pages: at('scan', 'calculator', 'backups', 'settings') }]
+export const GROUPS = [{ name: 'Overview', pages: at('home', 'notifications', 'analytics', 'reports') }, { name: 'Inventory', pages: at('inventory', 'stock-bulk', 'stock-pcg', 'sealed', 'graded', 'grading', 'import', 'migration', 'collections') }, { name: 'Trading', pages: at('sell', 'listings', 'bulk', 'lot-builder', 'purchases', 'contracts', 'trades', 'history') }, { name: 'People', pages: at('customers', 'suppliers') }, { name: 'Private', pages: at('cash') }, { name: 'Accounting', pages: at('finance', 'reconcile', 'expenses', 'income', 'invoices', 'contacts', 'opening-stock', 'accountant', 'tax-settings') }, { name: 'Prices', pages: at('portfolio', 'prices', 'watchlist', 'alerts', 'research') }, { name: 'Tools', pages: at('scan', 'calculator', 'backups', 'settings') }]
 /** Phone: everything that is not in the bottom bar */
-export const MORE = [{ name: 'Bring your data', pages: at('migration', 'import') }, { name: 'Attention', pages: at('notifications') }, { name: 'Portfolio and prices', pages: at('portfolio', 'prices', 'watchlist', 'alerts', 'research') }, { name: 'Accounting', pages: at('finance', 'reconcile', 'accountant', 'expenses', 'invoices', 'income', 'contacts', 'opening-stock', 'tax-settings') }, { name: 'People', pages: at('customers', 'suppliers') }, { name: 'Stock by quantity', pages: at('stock-bulk', 'stock-pcg') }, { name: 'Private, only for you', pages: at('cash') }, { name: 'Add many at once', pages: at('import') }, { name: 'Grading', pages: at('graded', 'grading') }, { name: 'Selling', pages: at('listings', 'bulk', 'lot-builder') }, { name: 'Activity', pages: at('history', 'purchases', 'trades') }, { name: 'Collection', pages: at('collections', 'sealed') }, { name: 'Insight', pages: at('analytics', 'reports') }, { name: 'Tools', pages: at('calculator', 'backups', 'settings') }]
+export const MORE = [{ name: 'Bring your data', pages: at('migration', 'import') }, { name: 'Attention', pages: at('notifications') }, { name: 'Portfolio and prices', pages: at('portfolio', 'prices', 'watchlist', 'alerts', 'research') }, { name: 'Accounting', pages: at('finance', 'reconcile', 'accountant', 'expenses', 'invoices', 'income', 'contacts', 'opening-stock', 'tax-settings') }, { name: 'People', pages: at('customers', 'suppliers') }, { name: 'Stock by quantity', pages: at('stock-bulk', 'stock-pcg') }, { name: 'Private, only for you', pages: at('cash') }, { name: 'Add many at once', pages: at('import') }, { name: 'Grading', pages: at('graded', 'grading') }, { name: 'Selling', pages: at('listings', 'bulk', 'lot-builder') }, { name: 'Activity', pages: at('history', 'purchases', 'contracts', 'trades') }, { name: 'Collection', pages: at('collections', 'sealed') }, { name: 'Insight', pages: at('analytics', 'reports') }, { name: 'Tools', pages: at('calculator', 'backups', 'settings') }]
 const ALIAS: Record<string, string> = { '': 'home', dashboard: 'home', scanner: 'scan', sales: 'sell-history', backup: 'backups' }
 export const clean = (r: string) => ALIAS[r] ?? r
 /** The menu entry a screen belongs to */
@@ -77,6 +78,7 @@ export function parent(route: string) {
   if (route.startsWith('research-')) return 'research'
   if (route.startsWith('price-') || route.startsWith('prices-')) return 'prices'
   if (route.startsWith('trade-')) return 'trades'
+  if (route.startsWith('contract-') || route === 'contracts-new') return 'contracts'
   if (route === 'open-new') return 'sealed'
   return ['sync', 'design', 'device'].includes(route) ? 'settings' : route
 }

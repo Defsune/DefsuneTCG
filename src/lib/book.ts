@@ -403,7 +403,7 @@ export class Book {
     if (p.table === 'cost_records' && Object.keys(ok).length) stop('INVOICE_IS_FINAL')
     if (p.table === 'alert_events' && Object.keys(ok).some(k => k !== 'seen_at')) stop('PRICE_IS_HISTORY')
     if (['invoices', 'accounting_exports'].includes(p.table) && Object.keys(ok).length) stop('INVOICE_IS_FINAL')
-    if (p.table === 'acquisition_docs' && Object.keys(ok).some(k => !['voided_at', 'void_reason'].includes(k))) stop('INVOICE_IS_FINAL')
+    if (['acquisition_docs', 'signed_contracts'].includes(p.table) && Object.keys(ok).some(k => !['voided_at', 'void_reason'].includes(k))) stop('INVOICE_IS_FINAL')
     if (p.table === 'payments' && Object.keys(ok).some(k => !['voided_at', 'void_reason', 'note'].includes(k) && !(['status', 'paid_on'].includes(k) && r.status === 'pending'))) stop('PAYMENT_IS_FINAL')
     if (p.table === 'payments' && r.voided_at && Object.keys(ok).some(k => k !== 'note')) stop('PAYMENT_IS_FINAL')
     if (p.table === 'cash_moves' && Object.keys(ok).some(k => !['voided_at', 'void_reason', 'note'].includes(k))) stop('PAYMENT_IS_FINAL')
